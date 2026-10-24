@@ -57,17 +57,18 @@ class ArtworkProgressRing extends ConsumerWidget {
 
   /// Амплитуда волны на стороне [_refSide].
   ///
-  /// Почти с толщину штриха: волна должна читаться на кольце в 44 px, а не
-  /// намекать на рябь. Выше штриха нельзя — кромка начнёт рассыпаться.
-  static const double _refAmplitude = 3.2;
+  /// Около 0.8 толщины штриха: волна должна читаться на кольце в 44 px, а не
+  /// намекать на рябь. Глубже нельзя — путь начинает пересекать сам себя и
+  /// кромка рассыпается в рваную нитку.
+  static const double _refAmplitude = 2.9;
 
   /// Длина волны на стороне [_refSide].
   ///
-  /// Мизерная — чуть меньше толщины штриха: гребни идут почти вплотную, как
-  /// скрученный шнур. Это не та «случайная рябь», что была в первой версии:
-  /// выборка теперь восемь точек на гребень, поэтому частые гребни рисуются
-  /// регулярно, а не как попало.
-  static const double _refWavelength = 2.5;
+  /// Примерно две с третью толщины штриха — на кольцо приходится два десятка
+  /// различимых гребней. Меньше двух амплитуд делать нельзя: при волне 2.5 и
+  /// амплитуде 3.2 путь шёл назад, зажигал петли, и кольцо выглядело
+  /// разорванной ниткой, вылезающей за кромку.
+  static const double _refWavelength = 8;
 
   /// Предел толщины кольца.
   ///
@@ -77,7 +78,7 @@ class ArtworkProgressRing extends ConsumerWidget {
   static const double _maxStroke = 6;
 
   /// Предел амплитуды волны — в тех же пропорциях к пределу штриха.
-  static const double _maxAmplitude = 5.5;
+  static const double _maxAmplitude = 4.0;
 
   /// Толщина кольца для обложки [side].
   static double strokeFor(double side) =>
@@ -89,7 +90,7 @@ class ArtworkProgressRing extends ConsumerWidget {
 
   /// Длина волны для обложки [side].
   static double wavelengthFor(double side) =>
-      (side * (_refWavelength / _refSide)).clamp(1.5, 30.0);
+      (side * (_refWavelength / _refSide)).clamp(3.5, 38.0);
 
   /// Габарит кольца вокруг обложки со стороной [side].
   ///
