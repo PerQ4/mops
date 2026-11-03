@@ -37,9 +37,14 @@ abstract final class WebviewLogin {
   ///
   /// После входа Google возвращает на music.youtube.com, и панель закрывается
   /// сама, как только появится SAPISID.
+  ///
+  /// `prompt=select_account` просит Google показать выбор аккаунта, а не
+  /// входить в единственный сохранённый молча: иначе кнопка «Войти» при уже
+  /// существующей сессии сразу возвращала тот же аккаунт.
   static const String signInUrl =
       'https://accounts.google.com/ServiceLogin?service=youtube'
-      '&continue=https%3A%2F%2Fmusic.youtube.com%2F&hl=ru';
+      '&continue=https%3A%2F%2Fmusic.youtube.com%2F&hl=ru'
+      '&prompt=select_account';
 
   /// Открывает панель входа и возвращает строку cookie.
   ///

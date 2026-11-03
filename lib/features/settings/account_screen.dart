@@ -639,7 +639,9 @@ class _WebviewLoginCardState extends ConsumerState<_WebviewLoginCard> {
             Text(
               'Откроется страница входа Google поверх приложения. Как только вы '
               'войдёте, она закроется сама, а приложение заберёт cookie — '
-              'ничего копировать вручную не нужно.',
+              'ничего копировать вручную не нужно. Если браузер уже помнит '
+              'вход, панель скажет об этом: кнопка «Сменить аккаунт» выйдет из '
+              'текущего и откроет вход заново.',
               style: text.bodyMedium?.copyWith(color: scheme.onSurfaceVariant),
             ),
             const SizedBox(height: 16),
