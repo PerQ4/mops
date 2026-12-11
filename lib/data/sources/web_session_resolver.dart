@@ -51,7 +51,7 @@ class SessionMediaLink {
 /// Ссылка отдаётся вместе с `User-Agent` и `Cookie` страницы: без них
 /// медиасервер отвечает отказом. Заголовки попадают и в проверку ссылки, и в
 /// движок (см. [StreamRequestHeaders]).
-class WebSessionResolver implements StreamResolver {
+class WebSessionResolver implements StreamResolver, StreamCacheInvalidator {
   WebSessionResolver({
     this.timeout = const Duration(seconds: 12),
     StreamLinkChecker? checker,
@@ -502,6 +502,16 @@ class WebSessionResolver implements StreamResolver {
     while (_cache.length > 8) {
       _cache.remove(_cache.keys.first);
     }
+  }
+
+  /// Забывает ссылку конкретного трека.
+  ///
+  /// Плеер зовёт это после отказа медиасервера: браузерная ссылка могла
+  /// «протухнуть» ещё до `expire`, и повтор открытия должен поднять страницу
+  /// заново, а не получить тот же адрес из кэша.
+  @override
+  void forget(String videoId) {
+    _cache.remove(videoId);
   }
 
   @override

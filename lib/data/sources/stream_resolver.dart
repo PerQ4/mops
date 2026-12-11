@@ -134,9 +134,9 @@ class StreamLinkProbe {
 /// понятного текста. Один запрос `Range: bytes=0-0` отличает такую ссылку от
 /// рабочей за десятки миллисекунд.
 ///
-/// Отказом считается только явный HTTP-ответ. Сетевую ошибку (таймаут, обрыв,
-/// прокси не пустил) отказом считать нельзя: при работающем обходе блокировок
-/// проверка может не пройти там, где плеер потом сыграет.
+/// Отказом считается только явный HTTP-ответ. Сетевую ошибку (таймаут, обрыв)
+/// отказом считать нельзя: проверка может не пройти там, где плеер потом
+/// сыграет.
 class StreamLinkChecker {
   StreamLinkChecker({this.timeout = const Duration(seconds: 4)});
 
@@ -147,13 +147,6 @@ class StreamLinkChecker {
   final Duration timeout;
 
   HttpClient? _client;
-
-  /// Настройки обхода, при которых создан [_client].
-  ///
-  /// Прокси и подмена хоста применяются глобально: клиент, созданный до
-  /// включения прокси, о нём не узнает. Сверяем и пересоздаём — иначе
-  /// проверка ходила бы мимо только что включённого прокси.
-  HttpOverrides? _overrides;
 
   Future<StreamLinkProbe> check(
     Uri url, {
@@ -174,7 +167,7 @@ class StreamLinkChecker {
     }
 
     try {
-      final HttpClient client = _clientForCurrentOverrides();
+      final HttpClient client = _clientForCheck();
       final HttpClientRequest request =
           await client.getUrl(url).timeout(left());
       request.headers.set(HttpHeaders.rangeHeader, 'bytes=0-0');
@@ -212,13 +205,9 @@ class StreamLinkChecker {
     }
   }
 
-  HttpClient _clientForCurrentOverrides() {
-    final HttpOverrides? overrides = HttpOverrides.current;
+  HttpClient _clientForCheck() {
     final HttpClient? existing = _client;
-    if (existing != null && identical(overrides, _overrides)) return existing;
-
-    existing?.close(force: true);
-    _overrides = overrides;
+    if (existing != null) return existing;
     return _client = HttpClient()..connectionTimeout = timeout;
   }
 
@@ -318,6 +307,8 @@ class _AudioCandidate {
     required this.container,
     this.mimeType,
     this.userAgent,
+    this.codecRank = 0,
+    this.sampleRate = 0,
   });
 
   final Uri url;
@@ -325,6 +316,15 @@ class _AudioCandidate {
   final String container;
   final String? mimeType;
   final String? userAgent;
+
+  /// Предпочтение кодека: Opus > AAC > прочее (как в ArchiveTune).
+  ///
+  /// При равном битрейте Opus звучит лучше AAC той же полосы, поэтому он и
+  /// выбирается первым, если сервер отказал на «лучшей» дорожке.
+  final int codecRank;
+
+  /// Частота дискретизации, Гц. Второй признак при равном кодеке.
+  final int sampleRate;
 }
 
 /// Результат перебора ссылок источника.
@@ -356,6 +356,57 @@ class _StreamRefused implements Exception {
   String toString() => 'сервер не отдаёт поток (${statusCode ?? '?'})';
 }
 
+/// Отказ самого YouTube: `playabilityStatus` ответа `player`.
+///
+/// Нужен, чтобы наружу ушёл настоящий статус (`LOGIN_REQUIRED`, `UNPLAYABLE`,
+/// `ERROR`), а не безликое «трек не загружается».
+class _GateFailure {
+  const _GateFailure(this.client, this.status, this.reason);
+
+  /// Профиль клиента, который ответил отказом.
+  final String client;
+
+  final String status;
+
+  final String? reason;
+
+  String describe() {
+    final String text = reason?.trim() ?? '';
+    return text.isEmpty ? status : '$status — $text';
+  }
+}
+
+/// Разобранный ответ `player` одного клиента.
+class _PlayerAttempt {
+  const _PlayerAttempt({
+    this.candidates = const <_AudioCandidate>[],
+    this.status,
+    this.reason,
+  });
+
+  final List<_AudioCandidate> candidates;
+
+  /// `playabilityStatus.status`; `null` — поля в ответе не было.
+  final String? status;
+
+  final String? reason;
+
+  /// YouTube ответил отказом, а не «OK без форматов».
+  bool get refused => status != null && status != 'OK';
+}
+
+/// Ссылка в кэше и время последней удачной проверки.
+///
+/// Время нужно, чтобы не дёргать медиасервер на каждый трек подряд: сразу
+/// после проверки ссылку можно отдавать без повторного запроса, а старую —
+/// обязательно перепроверить.
+class _CachedStream {
+  const _CachedStream(this.stream, this.verifiedAt);
+
+  final ResolvedStream stream;
+  final DateTime verifiedAt;
+}
+
 /// Сколько вариантов одной ссылки проверять, прежде чем признать источник
 /// отказавшим.
 ///
@@ -383,6 +434,7 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
     this.localFile,
     this.fallbackLinks,
     StreamResolver? webSession,
+    this.cacheProbeTtl = const Duration(minutes: 1),
   })  : _library = library ??
             YoutubeExplode(
               httpClient: AuthenticatedYoutubeClient(authHeaders),
@@ -424,8 +476,22 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
   /// Какой клиент YouTube использовать для получения ссылки.
   final StreamSource clientChoice;
 
+  /// Сколько ссылка считается «только что проверенной».
+  ///
+  /// Сразу после получения ссылка уже проверена ([_verifiedPick]), а при
+  /// повторном открытии трека (предзагрузка → воспроизведение) ходить за тем
+  /// же байтом незачем. После этого срока кэш перепроверяется: googlevideo
+  /// умеет отвечать 503 на ещё не истёкший адрес.
+  final Duration cacheProbeTtl;
+
   /// Кэш: ссылки живут часами, а запрос — довольно дорогая операция.
-  final Map<String, ResolvedStream> _cache = <String, ResolvedStream>{};
+  final Map<String, _CachedStream> _cache = <String, _CachedStream>{};
+
+  /// Профиль, который последним отдал рабочую ссылку.
+  ///
+  /// Как и `lastSuccessfulClientKey` в ArchiveTune: следующим треком его
+  /// пробуем первым, чтобы не перебирать заново тех, кто уже отказал.
+  String? _lastSuccessfulClient;
 
   /// Проверка ссылки перед выдачей: один клиент на резолвер, чтобы его пул
   /// соединений переиспользовался между треками.
@@ -444,12 +510,25 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
 
     final String key = '$videoId:${quality.name}:${clientChoice.name}:'
         '${preferContainer ?? 'any'}';
-    final ResolvedStream? cached = _cache[key];
-    if (cached != null && !cached.isExpired) {
+    final ResolvedStream? cached = await _cachedUsable(key);
+    if (cached != null) {
       // Заголовки могли вытесниться из хранилища движка, а ссылка из кэша
       // осталась: без них плеер сходит за потоком как гость.
       return _rememberHeaders(cached);
     }
+
+    // Конфигурация страницы даёт visitorData, версию веб-клиента и метку
+    // подписи (`STS`): без них веб-профиль YouTube не признаёт своим.
+    final InnerTubeConfig? config = innerTube.config;
+    final String visitorData = config?.visitorData ?? '';
+    final String signatureTimestamp = config?.sts ?? '';
+    final List<YoutubeClientProfile> profiles = _clientOrder(
+      YoutubeClients.forChoice(
+        clientChoice,
+        webRemixVersion: config?.clientVersion ?? '',
+        canUseLogin: innerTube.hasAuth,
+      ),
+    );
 
     final List<String> failures = <String>[];
     // Сетевые сбои отличаем от отказов YouTube: во втором случае совет
@@ -459,21 +538,45 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
     // Последний явный отказ медиасервера. Именно он, а не текст ошибки,
     // решает, что трек недоступен.
     int? refusedCode;
+    // Последний отказ самого YouTube по `playabilityStatus`.
+    _GateFailure? gateFailure;
+    // Хоть один клиент ответил «войдите» — значит, дело не в регионе.
+    bool loginGate = false;
+    // Все клиенты ответили OK, но готовых ссылок не дали (NO_FORMAT).
+    bool formatMissing = false;
 
-    for (final YoutubeClientProfile profile
-        in YoutubeClients.forChoice(clientChoice)) {
+    for (final YoutubeClientProfile profile in profiles) {
       try {
-        final List<_AudioCandidate> candidates =
-            await _candidatesWithProfile(profile, videoId);
-        if (candidates.isEmpty) {
-          failures.add('${profile.label}: ссылок нет');
+        final _PlayerAttempt attempt = await _playerAttempt(
+          profile,
+          videoId,
+          visitorData: visitorData,
+          signatureTimestamp: signatureTimestamp,
+        );
+        if (attempt.candidates.isEmpty) {
+          if (attempt.refused) {
+            final _GateFailure gate = _GateFailure(
+              profile.label,
+              attempt.status!,
+              attempt.reason,
+            );
+            gateFailure = gate;
+            if (_isLoginGate(attempt.status!, attempt.reason)) loginGate = true;
+            failures.add('${profile.label}: ${gate.describe()}');
+          } else {
+            formatMissing = true;
+            failures.add('${profile.label}: формат не найден (NO_FORMAT)');
+          }
           continue;
         }
         final _Verified pick = await _verifiedPick(
-          _linksFrom(candidates, quality, preferContainer),
+          _linksFrom(attempt.candidates, quality, preferContainer),
           source: profile.label,
         );
-        if (pick.checked) _cache[key] = pick.stream;
+        if (pick.checked) {
+          _cache[key] = _CachedStream(pick.stream, DateTime.now());
+        }
+        _lastSuccessfulClient = profile.name;
         return _rememberHeaders(pick.stream);
       } on _StreamRefused catch (refusal) {
         refusedCode = refusal.statusCode;
@@ -496,7 +599,9 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
           links,
           source: 'библиотека',
         );
-        if (pick.checked) _cache[key] = pick.stream;
+        if (pick.checked) {
+          _cache[key] = _CachedStream(pick.stream, DateTime.now());
+        }
         return _rememberHeaders(pick.stream);
       }
     } on _StreamRefused catch (refusal) {
@@ -510,10 +615,11 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
     // YouTube на часть видео отвечает «войдите, чтобы подтвердить, что вы не
     // бот» — и тогда честнее сказать это прямо, чем отправлять человека
     // проверять соединение, которое в порядке.
-    final bool needsLogin = failures.any((String f) =>
-        f.contains('LOGIN_REQUIRED') ||
-        f.contains('Войдите') ||
-        f.contains('Sign in'));
+    final bool needsLogin = loginGate ||
+        failures.any((String f) =>
+            f.contains('LOGIN_REQUIRED') ||
+            f.contains('Войдите') ||
+            f.contains('Sign in'));
     // Библиотека отвечает «видео недоступно», когда YouTube не отдал поток ни
     // одному клиенту: обычно это ограничение по региону или требование входа.
     final bool unavailable = failures.any((String f) =>
@@ -523,11 +629,19 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
     final bool offline = networkFailure ||
         failures.any((String f) => _looksLikeNetworkText(f));
 
+    // Отказ YouTube (в том числе «нужен вход» и NO_FORMAT) — повод открыть
+    // веб-сессию, даже если медиасервер при этом не ответил 503. ArchiveTune
+    // в этих случаях уходит в сценарий входа; у нас его роль играет браузер
+    // с cookie пользователя.
+    final bool rejected =
+        !offline && (refusedCode != null || unavailable || loginGate ||
+            formatMissing || gateFailure != null);
+
     // Последний рубеж — веб-сессия приложения: она играет тот же трек в
     // браузере, поэтому её ссылка срабатывает там, где сервер отказал всем
     // клиентам. Запускаем только при явном отказе сервера: при обрыве сети
     // браузер не поможет, а поднимать WebView на каждый трек недопустимо.
-    if (!offline && (refusedCode != null || unavailable)) {
+    if (rejected) {
       final ResolvedStream? fromWeb = await _resolveViaWebSession(
         videoId,
         quality: quality,
@@ -535,25 +649,33 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
         failures: failures,
       );
       if (fromWeb != null) {
-        _cache[key] = _rememberHeaders(fromWeb);
-        return fromWeb;
+        _cache[key] = _CachedStream(fromWeb, DateTime.now());
+        return _rememberHeaders(fromWeb);
       }
     }
 
     debugPrint('Не удалось получить поток для $videoId: ${failures.join("; ")}');
 
+    final String detail = gateFailure == null
+        ? (formatMissing
+            ? ' YouTube ответил OK, но не отдал ни одной аудиодорожки '
+                '(NO_FORMAT).'
+            : '')
+        : ' Последний ответ YouTube: ${gateFailure.describe()} '
+            '(${gateFailure.client}).';
+
     throw StreamResolutionException(
       needsLogin
           ? 'YouTube требует вход в аккаунт для этого видео. '
-              'Войдите в приложении и попробуйте снова.'
+              'Войдите в приложении и попробуйте снова.$detail'
           : refusedCode != null
               // Явный отказ важнее прочих догадок: сервер ответил, а не
               // пропал, и повторять запрос бессмысленно — нужна замена.
               ? 'Сервер не отдаёт этот трек ($refusedCode) — возможно, он '
-                  'недоступен в регионе или удалён.'
-              : unavailable
+                  'недоступен в регионе или удалён.$detail'
+              : unavailable || gateFailure != null || formatMissing
                   ? 'YouTube не отдаёт это видео: оно недоступно в вашем '
-                      'регионе или требует вход в аккаунт.'
+                      'регионе или требует вход в аккаунт.$detail'
                   : offline
                       ? 'Не удалось получить поток: сети нет или соединение с '
                           'YouTube блокируется. Этот трек не скачан — скачайте '
@@ -561,7 +683,13 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
                           'без интернета.'
                       : 'Не удалось получить аудиопоток. '
                           'Проверьте соединение и попробуйте снова.',
-      unavailable: refusedCode != null || unavailable,
+      // «Нужен вход» — не повод искать замену: трек на месте, его просто не
+      // отдают гостю. Флаг «недоступен» включает поиск замены в интерфейсе.
+      unavailable: !needsLogin &&
+          (refusedCode != null ||
+              unavailable ||
+              formatMissing ||
+              gateFailure != null),
     );
   }
 
@@ -604,6 +732,58 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
     return stream;
   }
 
+  /// Ставит профиль, который недавно сработал, в начало перебора.
+  ///
+  /// Явный выбор пользователя не переставляется: единственный профиль в списке
+  /// и так первый, а «последний удачный» из другого режима мог бы его скрыть.
+  List<YoutubeClientProfile> _clientOrder(
+    List<YoutubeClientProfile> order,
+  ) {
+    final String? last = _lastSuccessfulClient;
+    if (last == null || order.length < 2) return order;
+    final int index =
+        order.indexWhere((YoutubeClientProfile p) => p.name == last);
+    if (index <= 0) return order;
+    return <YoutubeClientProfile>[
+      order[index],
+      ...order.where((YoutubeClientProfile p) => p.name != last),
+    ];
+  }
+
+  /// Ссылка из кэша, если её всё ещё можно отдавать.
+  ///
+  /// Ссылку с истёкшим `expire` не отдаём никогда, а давно не проверенную
+  /// перепроверяем запросом `Range`: googlevideo умеет отвечать 503 на ещё
+  /// формально живую ссылку. Отказ снимает запись — тогда трек получают
+  /// заново, как будто в кэше ничего не было.
+  Future<ResolvedStream?> _cachedUsable(String key) async {
+    final _CachedStream? cached = _cache[key];
+    if (cached == null) return null;
+
+    final ResolvedStream stream = cached.stream;
+    if (stream.isExpired) {
+      _cache.remove(key);
+      return null;
+    }
+    if (DateTime.now().difference(cached.verifiedAt) < cacheProbeTtl) {
+      return stream;
+    }
+
+    final StreamLinkProbe probe = await _checker.check(
+      stream.url,
+      userAgent: stream.userAgent,
+      headers: stream.httpHeaders,
+    );
+    if (probe.state == StreamLinkState.refused) {
+      debugPrint('[Поток] кэш: ссылка отказала (${probe.statusCode ?? '?'}) — '
+          'запрашиваю заново');
+      _cache.remove(key);
+      return null;
+    }
+    _cache[key] = _CachedStream(stream, DateTime.now());
+    return stream;
+  }
+
   @override
   bool get isAvailable => true;
 
@@ -616,7 +796,7 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
   void forget(String videoId) {
     final String prefix = '$videoId:';
     _cache.removeWhere(
-      (String key, ResolvedStream _) => key.startsWith(prefix),
+      (String key, _CachedStream _) => key.startsWith(prefix),
     );
     // Веб-сессия кэширует отдельно: у неё своё правило забывания, если оно
     // появится; без него последний рубеж просто останется как был.
@@ -627,8 +807,8 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
   /// Проверяет ссылки по очереди и возвращает первую, которую сервер отдаёт.
   ///
   /// Отказ — только явный HTTP-ответ (не 2xx) или пустое тело. Если проверка
-  /// не удалась по сети, ссылка уходит плееру как есть: иначе сломанный прокси
-  /// или временный обрыв выглядели бы как «трек удалён».
+  /// не удалась по сети, ссылка уходит плееру как есть: иначе временный обрыв
+  /// выглядел бы как «трек удалён».
   ///
   /// Бросает [_StreamRefused], когда отказали все проверенные варианты, — это
   /// и есть повод перейти к следующему клиенту или источнику.
@@ -709,37 +889,86 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
   }
 
   /// Запрос `player` выбранным профилем клиента.
-  Future<List<_AudioCandidate>> _candidatesWithProfile(
+  ///
+  /// Набор полей повторяет ArchiveTune: `contentCheckOk`, `racyCheckOk`,
+  /// `playbackContext` с меткой подписи и `visitorData` в контексте. Без них
+  /// веб-клиент считает запрос чужим и отвечает отказом.
+  Future<_PlayerAttempt> _playerAttempt(
     YoutubeClientProfile profile,
-    String videoId,
-  ) async {
+    String videoId, {
+    required String visitorData,
+    required String signatureTimestamp,
+  }) async {
     final Map<String, dynamic> response = await innerTube.post(
       'player',
       body: <String, dynamic>{
         'context': <String, dynamic>{
-          'client': profile.context(locale: locale, region: region),
+          'client': profile.context(
+            locale: locale,
+            region: region,
+            visitorData: visitorData,
+          ),
         },
         'videoId': videoId,
         'contentCheckOk': true,
         'racyCheckOk': true,
+        if (signatureTimestamp.isNotEmpty)
+          'playbackContext': <String, dynamic>{
+            'contentPlaybackContext': <String, dynamic>{
+              // `STS` со страницы — число; строка остаётся на случай, если
+              // YouTube начнёт отдавать метку иначе.
+              'signatureTimestamp':
+                  int.tryParse(signatureTimestamp) ?? signatureTimestamp,
+              'html5Preference': 'HTML5_PREF_WANTS',
+              // Веб-плеер передаёт адрес страницы трека; с ним YouTube
+              // считает запрос воспроизведением, а не выборкой метаданных.
+              'referer': 'https://music.youtube.com/watch?v=$videoId',
+            },
+          },
       },
       extraHeaders: profile.headers,
-      // Вход здесь НЕ нужен, и с ним нельзя: если есть сессия, YouTube
-      // отвечает на этот запрос с VR-профилями (visionOS, Android VR, iOS)
-      // ошибкой 400. Без авторизации те же профили отдают ссылку, которая
-      // открывается обычным GET — именно так играют ArchiveTune и Metrolist.
-      authenticated: false,
+      // Вход нужен только клиентам, которые его поддерживают (Android Music).
+      // С VR-профилями (visionOS, Android VR, iOS) авторизованный запрос
+      // YouTube отклоняет ошибкой 400 — без неё те же профили отдают ссылку,
+      // которая открывается обычным GET.
+      authenticated: profile.useLogin && innerTube.hasAuth,
     );
 
-    final dynamic status = response['playabilityStatus'];
-    final String state = status is Map ? '${status['status']}' : '?';
-    if (state != 'OK') {
-      debugPrint('[Поток] ${profile.label}: $state '
-          '${status is Map ? status['reason'] ?? '' : ''}');
-      return const <_AudioCandidate>[];
+    final dynamic rawStatus = response['playabilityStatus'];
+    final String status = rawStatus is Map ? '${rawStatus['status']}' : '';
+    final String? reason = rawStatus is Map
+        ? (rawStatus['reason'] as Object?)?.toString()
+        : null;
+    if (status.isNotEmpty && status != 'OK') {
+      debugPrint('[Поток] ${profile.label}: $status ${reason ?? ''}');
+      return _PlayerAttempt(status: status, reason: reason);
     }
 
-    return _candidatesFromPlayerResponse(response, profile);
+    return _PlayerAttempt(
+      candidates: _candidatesFromPlayerResponse(response, profile),
+      status: status.isEmpty ? null : status,
+      reason: reason,
+    );
+  }
+
+  /// Отказ YouTube означает «нужен вход», а не «трека нет».
+  ///
+  /// ArchiveTune отличает вход/возраст от прочих отказов по тексту причины:
+  /// `LOGIN_REQUIRED` приходит и на «войдите, чтобы подтвердить, что вы не
+  /// бот», и на возрастное ограничение — в обоих случаях помогает сессия
+  /// пользователя, а не замена трека.
+  bool _isLoginGate(String status, String? reason) {
+    if (status.toUpperCase() == 'LOGIN_REQUIRED') return true;
+    final String text = (reason ?? '').toLowerCase();
+    return text.contains('please sign in') ||
+        text.contains('sign in to confirm') ||
+        text.contains('confirm your age') ||
+        text.contains('verify your age') ||
+        text.contains('age-restricted') ||
+        text.contains('age restricted') ||
+        text.contains('inappropriate for some users') ||
+        text.contains('mature audiences') ||
+        (text.contains('adult') && text.contains('sign in'));
   }
 
   /// Запасной путь: библиотека со своим клиентом по умолчанию.
@@ -765,6 +994,7 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
               mimeType: stream.container.name == 'webm'
                   ? 'audio/webm'
                   : 'audio/mp4',
+              codecRank: _codecRank(stream.audioCodec),
             ))
         .toList();
 
@@ -775,7 +1005,12 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
   ///
   /// Подходят только дорожки с готовой ссылкой (`url`): если YouTube вернул
   /// `signatureCipher`, расшифровать его мы не можем — тогда путь через
-  /// профиль не годится, и сработает запасной через библиотеку.
+  /// профиль не годится, и сработает запасной через библиотеку. Дорожки без
+  /// битрейта тоже пропускаем: по ним нельзя выбрать качество.
+  ///
+  /// `formats` (не `adaptiveFormats`) — это дорожки видеоклипов: у них звук
+  /// лежит вместе с картинкой, и для клипа другого аудиопотока может не быть
+  /// вовсе. Поэтому обе коллекции идут в общий список.
   List<_AudioCandidate> _candidatesFromPlayerResponse(
     Map<String, dynamic> response,
     YoutubeClientProfile profile,
@@ -797,29 +1032,59 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
       if (url is! String || url.isEmpty) continue;
 
       // Битрейт в ответе — в битах в секунду.
-      final int bitrate = ((format['bitrate'] as num?) ?? 0).toInt();
+      final int bitrate = _intOf(format['bitrate']);
+      if (bitrate <= 0) continue;
+
+      final String? codec = _codecOf(mime);
       candidates.add(_AudioCandidate(
         url: Uri.parse(url),
         bitrateKbps: bitrate ~/ 1000,
         container: mime.contains('webm') ? 'webm' : 'm4a',
         mimeType: mime.contains('webm') ? 'audio/webm' : 'audio/mp4',
         userAgent: profile.userAgent,
+        codecRank: _codecRank(codec),
+        sampleRate: _intOf(format['audioSampleRate']),
       ));
     }
     return candidates;
   }
 
+  /// Число из поля ответа: YouTube шлёт и числа, и строки.
+  static int _intOf(Object? value) {
+    if (value is num) return value.toInt();
+    return int.tryParse('${value ?? ''}') ?? 0;
+  }
+
+  /// Кодек из `mimeType` (`audio/webm; codecs="opus"` → `opus`).
+  static String? _codecOf(String mime) {
+    final RegExpMatch? match =
+        RegExp(r'codecs="([^"]+)"').firstMatch(mime);
+    if (match == null) return null;
+    return match.group(1)?.split(',').first.trim();
+  }
+
+  /// Opus лучше AAC при той же полосе, AAC лучше неизвестного кодека.
+  static int _codecRank(String? codec) {
+    if (codec == null || codec.isEmpty) return 0;
+    final String lower = codec.toLowerCase();
+    if (lower.contains('opus')) return 3;
+    if (lower.contains('mp4a')) return 2;
+    return 1;
+  }
+
   /// Дорожки в виде ссылок в порядке предпочтения — их и проверяем.
   ///
-  /// Срок годности один на все: ссылки получены одним ответом YouTube и живут
-  /// одинаково. Проверяем не только желаемое качество, поэтому при отказе
-  /// сервера остаётся чем его заменить.
+  /// Срок годности берём из ссылки (`expire`), если он там есть: YouTube
+  /// кладёт в каждый адрес своё время жизни, и подставлять «пять часов на все»
+  /// значит иногда отдавать плееру уже мёртвый адрес. Запасной срок — на
+  /// случай ответа без параметра (например, из библиотеки).
   List<ResolvedStream> _linksFrom(
     List<_AudioCandidate> candidates,
     AudioQuality quality,
     String? preferContainer,
   ) {
-    final DateTime expiresAt = DateTime.now().add(const Duration(hours: 5));
+    final DateTime fallbackExpiry =
+        DateTime.now().add(const Duration(hours: 5));
     return <ResolvedStream>[
       for (final _AudioCandidate candidate
           in _orderedCandidates(candidates, quality, preferContainer))
@@ -829,9 +1094,16 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
           container: candidate.container,
           mimeType: candidate.mimeType,
           userAgent: candidate.userAgent,
-          expiresAt: expiresAt,
+          expiresAt: _expiryOf(candidate.url) ?? fallbackExpiry,
         ),
     ];
+  }
+
+  /// Время истечения из параметра `expire` (секунды Unix).
+  static DateTime? _expiryOf(Uri url) {
+    final int? seconds = int.tryParse(url.queryParameters['expire'] ?? '');
+    if (seconds == null || seconds <= 0) return null;
+    return DateTime.fromMillisecondsSinceEpoch(seconds * 1000);
   }
 
   /// Дорожки под желаемое качество, лучшая первой.
@@ -855,8 +1127,16 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
   ) {
     if (candidates.isEmpty) return const <_AudioCandidate>[];
 
-    int byBitrate(_AudioCandidate a, _AudioCandidate b) =>
-        a.bitrateKbps.compareTo(b.bitrateKbps);
+    // При равном битрейте ArchiveTune предпочитает Opus и более высокую
+    // частоту дискретизации — повторяем это в обоих сортировщиках.
+    int byBitrate(_AudioCandidate a, _AudioCandidate b) {
+      final int kbps = a.bitrateKbps.compareTo(b.bitrateKbps);
+      if (kbps != 0) return kbps;
+      final int codec = a.codecRank.compareTo(b.codecRank);
+      if (codec != 0) return codec;
+      return a.sampleRate.compareTo(b.sampleRate);
+    }
+
     bool sameContainer(_AudioCandidate c) =>
         preferContainer == null || c.container == preferContainer;
 
@@ -893,7 +1173,11 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
       ..sort((_AudioCandidate a, _AudioCandidate b) {
         final int left = (a.bitrateKbps - first.bitrateKbps).abs();
         final int right = (b.bitrateKbps - first.bitrateKbps).abs();
-        return left.compareTo(right);
+        if (left != right) return left.compareTo(right);
+        if (a.codecRank != b.codecRank) {
+          return b.codecRank.compareTo(a.codecRank);
+        }
+        return b.sampleRate.compareTo(a.sampleRate);
       });
 
     return <_AudioCandidate>[first, ...rest];
