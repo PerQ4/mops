@@ -78,10 +78,13 @@ const double _searchHeight = 36;
 /// «Настройки» вынесены в самый низ панели, отдельным пунктом под списком — как
 /// «Settings» в swiftify.
 ///
-/// Если включена настройка «Панель вместо островка», над библиотекой
-/// появляется навигация по разделам (Главная, Обзор, Поиск, Библиотека) — тем
-/// же вертикальным списком: тогда волнистый островок внизу на широком экране не
-/// нужен.
+/// «Библиотека» — всегда отдельный пункт навигации, а не только список
+/// плейлистов. Её полный экран (вкладки-фильтры) открывается из этого пункта;
+/// список ниже — «Быстрый доступ», дополнение к библиотеке, а не её замена.
+///
+/// Если включена настройка «Панель вместо островка», рядом с «Библиотекой»
+/// появляются остальные разделы (Главная, Обзор, Поиск) — тем же вертикальным
+/// списком: тогда волнистый островок внизу на широком экране не нужен.
 ///
 /// Панель сворачивается в узкую полосу с обложками (состояние запоминается в
 /// настройках — иначе при каждом переходе в широкую раскладку панель
@@ -199,7 +202,11 @@ class _LibrarySidebarState extends ConsumerState<LibrarySidebar> {
                     searchOpen: _searchOpen,
                     onSearchToggle: _toggleSearch,
                   ),
-                  if (navInPanel) _SidebarNavigation(collapsed: collapsed),
+                  // «Библиотека» остаётся в панели и без настройки «Панель
+                  // вместо островка»: остальные разделы живут в островке, но
+                  // полный экран библиотеки иначе открыть было бы нечем —
+                  // список ниже ведёт в конкретные плейлисты, а не в разделы.
+                  _SidebarNavigation(collapsed: collapsed, all: navInPanel),
                   Expanded(
                     child: collapsed ? _CollapsedLibrary() : _ExpandedLibrary(),
                   ),
@@ -329,16 +336,16 @@ class _SidebarHeader extends ConsumerWidget {
                         actions * _headerButton + (actions - 1) * _headerGap;
                     final bool showTitle =
                         constraints.maxWidth - actionsWidth >=
-                        _sectionLabelWidth(context, 'Библиотека') +
+                        _sectionLabelWidth(context, 'Моя библиотека') +
                             2 * _rowPad;
                     return Row(
                       children: <Widget>[
                         if (showTitle)
-                          const Expanded(child: _SectionLabel('Библиотека'))
+                          const Expanded(child: _SectionLabel('Моя библиотека'))
                         else
                           const Spacer(),
                         _HeaderIcon(
-                          tooltip: 'Поиск в библиотеке',
+                          tooltip: 'Поиск в быстром доступе',
                           icon: Icons.search,
                           onPressed: onSearchToggle,
                         ),
@@ -499,7 +506,8 @@ class _SectionLabel extends StatelessWidget {
   }
 }
 
-/// Развёрнутая панель: разделы и список выбранного раздела.
+/// Развёрнутая панель: блок быстрого доступа (плейлисты, альбомы,
+/// исполнители) под навигацией по разделам.
 class _ExpandedLibrary extends ConsumerWidget {
   const _ExpandedLibrary();
 
@@ -509,30 +517,38 @@ class _ExpandedLibrary extends ConsumerWidget {
       authControllerProvider.select((AuthState s) => s.isSignedIn),
     );
 
-    // Без входа библиотека пуста по определению — показываем приглашение, а не
-    // поиск с фильтрами, которыми нечего фильтровать.
-    if (!signedIn) {
-      return _Hint(
-        icon: Icons.login_outlined,
-        text: 'Войдите, чтобы видеть свои плейлисты',
-        actionLabel: 'Войти',
-        onAction: () => AppRoutes.account(context),
-      );
-    }
-
     final LibrarySidebarState state = ref.watch(librarySidebarProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        // Список один на все категории: переключателя разделов больше нет.
-        Expanded(child: _LibraryList(state: state)),
+        // Подпись отделяет список от разделов выше: без неё он читался бы как
+        // сама библиотека, хотя это только быстрый доступ к последнему
+        // добавленному — полный экран открывается пунктом «Библиотека».
+        // Отступы те же, что у заголовков категорий, поэтому подпись стоит
+        // ровно над «Плейлистами».
+        const Padding(
+          padding: EdgeInsets.fromLTRB(_inset, 12, _inset, 2),
+          child: _SectionLabel('Быстрый доступ'),
+        ),
+        Expanded(
+          // Без входа библиотека пуста по определению — показываем приглашение,
+          // а не поиск с фильтрами, которыми нечего фильтровать.
+          child: signedIn
+              ? _LibraryList(state: state)
+              : _Hint(
+                  icon: Icons.login_outlined,
+                  text: 'Войдите, чтобы видеть свои плейлисты',
+                  actionLabel: 'Войти',
+                  onAction: () => AppRoutes.account(context),
+                ),
+        ),
       ],
     );
   }
 }
 
-/// Строка поиска по своей библиотеке — фильтрует список на месте.
+/// Строка поиска по быстрому доступу — фильтрует список на месте.
 ///
 /// Живёт в шапке панели и занимает её строку целиком: ширину задаёт `Expanded`
 /// шапки, высоту — [_searchHeight]. Крестик закрывает поиск (и сбрасывает
@@ -559,7 +575,7 @@ class _LibrarySearchField extends ConsumerWidget {
         style: Theme.of(context).textTheme.bodyMedium,
         decoration: InputDecoration(
           isDense: true,
-          hintText: 'Поиск в библиотеке',
+          hintText: 'Поиск по списку',
           filled: true,
           fillColor: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
           contentPadding: const EdgeInsets.symmetric(vertical: 8),
@@ -594,26 +610,36 @@ class _LibrarySearchField extends ConsumerWidget {
 
 /// Навигация по разделам внутри левой панели.
 ///
-/// Показывается при включённой настройке «Панель вместо островка». Список — те
-/// же [ShellDestination], что и у плавающего островка, и идёт сверху вниз;
-/// «Настройки» из него убраны в самый низ панели ([_SidebarFooter]).
-/// [selectShellDestination] ещё и сбрасывает открытые подэкраны, поэтому
-/// переход ведёт себя ровно как нажатие на островке.
+/// «Библиотека» показывается всегда: её полный экран — самостоятельный раздел,
+/// а не список плейлистов под навигацией. Остальные разделы ([all]) появляются
+/// при включённой настройке «Панель вместо островка»; без неё они живут в
+/// островке внизу, и дублировать их здесь незачем.
+///
+/// Список — те же [ShellDestination], что и у плавающего островка, и идёт
+/// сверху вниз; «Настройки» из него убраны в самый низ панели
+/// ([_SidebarFooter]). [selectShellDestination] ещё и сбрасывает открытые
+/// подэкраны, поэтому переход ведёт себя ровно как нажатие на островке.
 class _SidebarNavigation extends ConsumerWidget {
-  const _SidebarNavigation({required this.collapsed});
+  const _SidebarNavigation({required this.collapsed, required this.all});
 
   /// Свёрнутая панель: от строки остаётся один значок.
   final bool collapsed;
 
+  /// Показывать все разделы, а не одну «Библиотеку».
+  final bool all;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final int index = ref.watch(shellIndexProvider);
+    final List<ShellDestination> destinations = all
+        ? ShellDestination.values
+        : const <ShellDestination>[ShellDestination.library];
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         const SizedBox(height: 4),
-        for (final ShellDestination destination in ShellDestination.values)
+        for (final ShellDestination destination in destinations)
           _NavRow(
             icon: destination.icon,
             selectedIcon: destination.selectedIcon,
