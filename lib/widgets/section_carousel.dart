@@ -572,10 +572,11 @@ class _ShelfArrow extends StatelessWidget {
   }
 }
 
-/// Размер плитки «Быстрого набора».
+/// Подсказка размера плитки «Быстрого набора».
 ///
-/// Три высоты вместо одной — так блок читается как мозаика ArchiveTune, а не
-/// как ещё одна сетка карточек.
+/// Высоту клетки задаёт сетка: ряды чередуют среднюю и короткую высоту, а
+/// `tall` значит «эта плитка занимает два ряда». Так мозаика сохраняет три
+/// размера, но низ блока остаётся ровным.
 enum QuickTileSize {
   short(AppLayout.quickTileShort),
   medium(AppLayout.quickTileMedium),
@@ -583,6 +584,7 @@ enum QuickTileSize {
 
   const QuickTileSize(this.height);
 
+  /// Высота-подсказка для одиночной плитки; в сетке заменяется высотой ряда.
   final double height;
 }
 
@@ -607,9 +609,16 @@ class QuickTile {
   final VoidCallback onTap;
 }
 
-/// Мозаика плиток: колонки фиксированной ширины, плитки встают в самую
-/// короткую. Порядок обхода детерминированный, поэтому раскладка не «прыгает»
-/// между кадрами.
+/// Мозаика плиток: полные ряды с чередующейся высотой и одной высокой
+/// плиткой на всю сетку.
+///
+/// Почему не «самая короткая колонка», как в обычном masonry: там низ блока
+/// получался рваным, а высокая плитка могла оказаться рядом с такой же. Здесь
+/// сетка строится рядами. Высота ряда чередуется (средний → короткий), поэтому
+/// соседние ряды читаются как ритм, а не как случайные прямоугольники.
+/// Высокая плитка занимает два ряда и стоит в середине — у неё всегда есть
+/// соседи нормальной высоты слева и справа. Каждая колонка заканчивается на
+/// одной линии: ряд либо заполнен целиком, либо не показывается.
 class QuickTileGrid extends StatelessWidget {
   const QuickTileGrid({
     super.key,
@@ -619,6 +628,63 @@ class QuickTileGrid extends StatelessWidget {
 
   final List<QuickTile> tiles;
   final EdgeInsets padding;
+
+  /// Сетка под плитки: сколько колонок/рядов влезает и сколько плиток
+  /// показываем.
+  ///
+  /// Перебираем колонки от естественного числа (по ширине) вниз и ряды от
+  /// максимума вниз. Лучшим считается вариант, который показывает больше
+  /// плиток; при равенстве — более широкая колонка. Так на 1600 это 6×2,
+  /// на 1280 — 5×2, на телефоне — 2×4.
+  static ({int columns, int rows, bool tall, int shown})? _plan(
+    double available,
+    int count, {
+    required bool compact,
+  }) {
+    if (count <= 0 || available <= 0) return null;
+    const double gap = AppLayout.quickTileGap;
+    final int natural = math.max(
+      2,
+      math.min(6, (available / (AppLayout.quickTileMinColumn + gap)).floor()),
+    );
+    final int maxRows = compact ? 4 : 2;
+
+    ({int columns, int rows, bool tall, int shown})? best;
+    for (int columns = natural; columns >= 2; columns--) {
+      for (int rows = maxRows; rows >= 1; rows--) {
+        final int noTall = columns * rows;
+        final bool canTall = rows >= 2;
+        final int withTall = canTall ? noTall - 1 : noTall;
+        final int shown;
+        final bool tall;
+        if (noTall == count) {
+          shown = noTall;
+          tall = false;
+        } else if (canTall && withTall <= count) {
+          // Высокая плитка съедает одну ячейку — показываем ровно столько,
+          // сколько влезает в полные ряды.
+          shown = withTall;
+          tall = true;
+        } else if (noTall < count) {
+          shown = noTall;
+          tall = false;
+        } else {
+          continue;
+        }
+        final bool better =
+            best == null ||
+            shown > best.shown ||
+            (shown == best.shown && columns > best.columns) ||
+            (shown == best.shown &&
+                columns == best.columns &&
+                rows < best.rows);
+        if (better) {
+          best = (columns: columns, rows: rows, tall: tall, shown: shown);
+        }
+      }
+    }
+    return best;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -631,58 +697,102 @@ class QuickTileGrid extends StatelessWidget {
           constraints.maxWidth - padding.horizontal,
         );
         const double gap = AppLayout.quickTileGap;
-        // Больше шести колонок не нужно: плитка становится уже подписи.
-        final int columns = math.max(
-          2,
-          math.min(
-            6,
-            (available / (AppLayout.quickTileMinColumn + gap)).floor(),
-          ),
-        );
-        final int usedColumns = math.min(columns, math.max(2, tiles.length));
-        final double width =
-            (available - gap * (usedColumns - 1)) / usedColumns;
 
-        final List<List<QuickTile>> buckets = List<List<QuickTile>>.generate(
-          usedColumns,
-          (int _) => <QuickTile>[],
-        );
-        final List<double> heights = List<double>.filled(usedColumns, 0);
+        // Одна плитка — не повод растягивать её на всю ширину сетки, но и
+        // оставлять пустые колонки нельзя: показываем её одной полосой.
+        if (tiles.length == 1) {
+          return Padding(
+            padding: padding,
+            child: SizedBox(
+              height: AppLayout.quickTileMedium,
+              child: QuickTileCard(
+                tile: tiles.first,
+                width: available,
+                height: AppLayout.quickTileMedium,
+              ),
+            ),
+          );
+        }
 
-        for (final QuickTile tile in tiles) {
-          int target = 0;
-          for (int i = 1; i < usedColumns; i++) {
-            if (heights[i] < heights[target] - 0.5) target = i;
+        final ({int columns, int rows, bool tall, int shown})? plan = _plan(
+          available,
+          tiles.length,
+          compact: context.isCompactLayout,
+        );
+        if (plan == null) return const SizedBox.shrink();
+
+        final List<double> rowHeights = <double>[
+          for (int row = 0; row < plan.rows; row++)
+            row.isEven ? AppLayout.quickTileMedium : AppLayout.quickTileShort,
+        ];
+        final double totalHeight =
+            rowHeights.fold<double>(0, (double sum, double h) => sum + h) +
+            gap * (plan.rows - 1);
+        final double columnWidth =
+            (available - gap * (plan.columns - 1)) / plan.columns;
+
+        final List<QuickTile> used = tiles
+            .take(plan.shown)
+            .toList(growable: false);
+        final int tallColumn = plan.columns ~/ 2;
+        // Высокая — плитка, которая по порядку попала в среднюю колонку
+        // первого ряда. Порядок данных не меняем: ряд читается слева
+        // направо, просто одна клетка занимает два ряда.
+        final int tallIndex = plan.tall ? tallColumn : -1;
+        final List<QuickTile> normals = <QuickTile>[
+          for (int i = 0; i < used.length; i++)
+            if (i != tallIndex) used[i],
+        ];
+
+        final List<Widget> children = <Widget>[];
+        int normalIndex = 0;
+        double top = 0;
+        for (int row = 0; row < plan.rows; row++) {
+          for (int column = 0; column < plan.columns; column++) {
+            // Клетки высокой плитки не рисуем: она кладётся поверх.
+            if (plan.tall && column == tallColumn && row < 2) continue;
+            final QuickTile tile = normals[normalIndex++];
+            children.add(
+              Positioned(
+                left: column * (columnWidth + gap),
+                top: top,
+                width: columnWidth,
+                height: rowHeights[row],
+                child: QuickTileCard(
+                  tile: tile,
+                  width: columnWidth,
+                  height: rowHeights[row],
+                ),
+              ),
+            );
           }
-          buckets[target].add(tile);
-          heights[target] += tile.size.height + gap;
+          top += rowHeights[row] + gap;
+        }
+
+        if (plan.tall) {
+          final double tallHeight = rowHeights[0] + gap + rowHeights[1];
+          children.add(
+            Positioned(
+              left: tallColumn * (columnWidth + gap),
+              top: 0,
+              width: columnWidth,
+              height: tallHeight,
+              child: QuickTileCard(
+                tile: used[tallIndex],
+                width: columnWidth,
+                height: tallHeight,
+              ),
+            ),
+          );
         }
 
         return Padding(
           padding: padding,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              for (int column = 0; column < usedColumns; column++) ...<Widget>[
-                if (column > 0) const SizedBox(width: gap),
-                SizedBox(
-                  width: width,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: <Widget>[
-                      for (
-                        int i = 0;
-                        i < buckets[column].length;
-                        i++
-                      ) ...<Widget>[
-                        if (i > 0) const SizedBox(height: gap),
-                        QuickTileCard(tile: buckets[column][i], width: width),
-                      ],
-                    ],
-                  ),
-                ),
-              ],
-            ],
+          child: SizedBox(
+            height: totalHeight,
+            // Тень и лёгкий масштаб при наведении выходят за клетку — не
+            // обрезаем их краем блока.
+            child: Stack(clipBehavior: Clip.none, children: children),
           ),
         );
       },
@@ -693,10 +803,19 @@ class QuickTileGrid extends StatelessWidget {
 /// Плитка быстрого набора: обложка или тональный градиент, подпись снизу,
 /// крупный глиф. При наведении приподнимается и подсвечивается рамкой.
 class QuickTileCard extends StatefulWidget {
-  const QuickTileCard({super.key, required this.tile, required this.width});
+  const QuickTileCard({
+    super.key,
+    required this.tile,
+    required this.width,
+    this.height,
+  });
 
   final QuickTile tile;
   final double width;
+
+  /// Высота клетки. Задаётся сеткой: ряды чередуют высоту, а высокая плитка
+  /// занимает два ряда. `null` — взять подсказку из [QuickTile.size].
+  final double? height;
 
   @override
   State<QuickTileCard> createState() => _QuickTileCardState();
@@ -716,6 +835,7 @@ class _QuickTileCardState extends State<QuickTileCard> {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final QuickTile tile = widget.tile;
     final bool hasImage = tile.imageUrl != null && tile.imageUrl!.isNotEmpty;
+    final double tileHeight = widget.height ?? tile.size.height;
     final MotionTransition motion = AppMotion.elementMove;
 
     // Тона для плиток без обложки: источник не отдаёт цвет настроения, поэтому
@@ -734,7 +854,7 @@ class _QuickTileCardState extends State<QuickTileCard> {
     ];
     // Скрим под подписью — доля высоты плитки, а не фиксированные 96: иначе
     // короткая плитка 96 целиком уходила бы в тень.
-    final double scrimHeight = math.min(tile.size.height * 0.62, 96).toDouble();
+    final double scrimHeight = math.min(tileHeight * 0.62, 96).toDouble();
 
     return MouseRegion(
       onEnter: (PointerEnterEvent _) => _setHovered(true),
@@ -764,7 +884,7 @@ class _QuickTileCardState extends State<QuickTileCard> {
             child: InkWell(
               onTap: tile.onTap,
               child: SizedBox(
-                height: tile.size.height,
+                height: tileHeight,
                 child: Stack(
                   fit: StackFit.expand,
                   children: <Widget>[
@@ -1024,50 +1144,70 @@ class _SkeletonQuickTiles extends StatelessWidget {
             ),
             child: LayoutBuilder(
               builder: (BuildContext context, BoxConstraints constraints) {
-                // Колонок столько же, сколько будет у настоящей мозаики:
-                // иначе при загрузке плитки «дёрнутся» в другую сетку.
+                // Колонки и ряды те же, что у настоящей мозаики: иначе при
+                // загрузке плитки «дёрнутся» в другую сетку.
                 const double gap = AppLayout.quickTileGap;
+                final double available = constraints.maxWidth;
                 final int columns = math.max(
                   2,
                   math.min(
                     6,
-                    (constraints.maxWidth /
-                            (AppLayout.quickTileMinColumn + gap))
-                        .floor(),
+                    (available / (AppLayout.quickTileMinColumn + gap)).floor(),
                   ),
                 );
-                return Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    for (
-                      int column = 0;
-                      column < columns;
-                      column++
-                    ) ...<Widget>[
-                      if (column > 0) const SizedBox(width: gap),
-                      Expanded(
-                        child: Column(
-                          children: <Widget>[
-                            _Bone(
-                              width: double.infinity,
-                              height: column.isEven
-                                  ? AppLayout.quickTileTall
-                                  : AppLayout.quickTileShort,
-                              radius: AppLayout.radiusL,
-                            ),
-                            const SizedBox(height: gap),
-                            _Bone(
-                              width: double.infinity,
-                              height: column % 3 == 0
-                                  ? AppLayout.quickTileShort
-                                  : AppLayout.quickTileMedium,
-                              radius: AppLayout.radiusL,
-                            ),
-                          ],
+                final int rows = context.isCompactLayout ? 4 : 2;
+                final List<double> rowHeights = <double>[
+                  for (int row = 0; row < rows; row++)
+                    row.isEven
+                        ? AppLayout.quickTileMedium
+                        : AppLayout.quickTileShort,
+                ];
+                final double totalHeight =
+                    rowHeights.fold<double>(
+                      0,
+                      (double sum, double h) => sum + h,
+                    ) +
+                    gap * (rows - 1);
+                final double columnWidth =
+                    (available - gap * (columns - 1)) / columns;
+                final int tallColumn = columns ~/ 2;
+                final List<Widget> children = <Widget>[];
+                double top = 0;
+                for (int row = 0; row < rows; row++) {
+                  for (int column = 0; column < columns; column++) {
+                    if (column == tallColumn && row < 2) continue;
+                    children.add(
+                      Positioned(
+                        left: column * (columnWidth + gap),
+                        top: top,
+                        width: columnWidth,
+                        height: rowHeights[row],
+                        child: _Bone(
+                          width: columnWidth,
+                          height: rowHeights[row],
+                          radius: AppLayout.radiusL,
                         ),
                       ),
-                    ],
-                  ],
+                    );
+                  }
+                  top += rowHeights[row] + gap;
+                }
+                children.add(
+                  Positioned(
+                    left: tallColumn * (columnWidth + gap),
+                    top: 0,
+                    width: columnWidth,
+                    height: rowHeights[0] + gap + rowHeights[1],
+                    child: _Bone(
+                      width: columnWidth,
+                      height: rowHeights[0] + gap + rowHeights[1],
+                      radius: AppLayout.radiusL,
+                    ),
+                  ),
+                );
+                return SizedBox(
+                  height: totalHeight,
+                  child: Stack(children: children),
                 );
               },
             ),
