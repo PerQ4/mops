@@ -1,35 +1,39 @@
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/layout.dart';
+import '../../core/theme/material_shapes.dart';
 import '../../data/models/models.dart';
 import '../../state/auth_controller.dart';
 import '../../state/catalog_providers.dart';
 import '../../widgets/app_progress.dart';
-import '../../widgets/artwork.dart';
 import '../../widgets/horizontal_list.dart';
 import '../../widgets/async_views.dart';
 import '../../widgets/empty_state.dart';
-import '../../widgets/media_card.dart';
+import '../../widgets/section_carousel.dart';
 import '../../widgets/section_list.dart';
-import '../../widgets/track_menu.dart';
+import '../../widgets/staggered_entrance.dart';
 import '../common/navigation.dart';
 import 'home_sections.dart';
+import 'quick_set.dart';
 
 /// Главная страница.
 ///
-/// Форма взята у ArchiveTune: тональный градиент под шапкой, строка настроений,
-/// затем секции в порядке из спецификации. Треки идут списком, альбомы,
-/// исполнители и плейлисты — каруселью карточек. Заголовок страницы не
+/// Форма взята у ArchiveTune 16: тональный градиент под шапкой, ряд чипов,
+/// «Слушать снова» каруселью, мозаика «Быстрого набора», затем секции в
+/// порядке из спецификации. Все секции — один и тот же [SectionCarousel]:
+/// одинаковые карточки, отступы, снап и стрелки. Заголовок страницы не
 /// дублирует приветствие: имя пользователя показывается только в аватаре.
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<List<BrowseSection>> base =
-        ref.watch(homeSectionsProvider);
+    final AsyncValue<List<BrowseSection>> base = ref.watch(
+      homeSectionsProvider,
+    );
     // Догруженные секции и признак «идёт догрузка». Пока контроллер не готов,
     // берём пустое состояние: оно ничего не ломает.
     final HomeFeedState more =
@@ -41,27 +45,46 @@ class HomeScreen extends ConsumerWidget {
         automaticallyImplyLeading: false,
         // Высота шапки — по спецификации (64), а не стандартные 56.
         toolbarHeight: AppLayout.appBarHeight,
-        title: Row(
-          children: <Widget>[
-            Icon(
-              Icons.graphic_eq,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            const SizedBox(width: 10),
-            const Text('mOps'),
-          ],
+        title: LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            // Панель иногда отдаёт заголовку совсем узкий слот (когда справа
+            // много действий) — тогда бейдж просто скрываем, чтобы не ловить
+            // overflow.
+            if (constraints.maxWidth < 44) return const SizedBox.shrink();
+            final bool showTitle = constraints.maxWidth > 110;
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const ReelMorphBadge(
+                  size: 30,
+                  inactiveGlyph: ReelGlyph.cookie9Sided,
+                  activeGlyph: ReelGlyph.clover4Leaf,
+                  child: Icon(Icons.graphic_eq),
+                ),
+                if (showTitle) ...<Widget>[
+                  const SizedBox(width: 10),
+                  Flexible(
+                    child: Text(
+                      'mOps',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.4,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            );
+          },
         ),
         actions: const <Widget>[_HomeActions()],
       ),
       body: Stack(
         children: <Widget>[
           // Градиент лежит под содержимым и не ловит нажатия.
-          const Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            child: _ToneGradient(),
-          ),
+          const Positioned(top: 0, left: 0, right: 0, child: _ToneGradient()),
           base.when(
             data: (List<BrowseSection> data) {
               // Верхние блоки («Слушать снова», «Быстрый выбор») вынимаются из
@@ -90,11 +113,16 @@ class HomeScreen extends ConsumerWidget {
                     sections: sections,
                     // Отступ сверху — внутри экрана, а не у шапки: так шапка
                     // остаётся своей высоты, а лента не прилипает к ней.
-                    padding: const EdgeInsets.only(top: 16),
+                    padding: const EdgeInsets.only(top: 8),
                     header: _HomeHeader(top: top),
+                    // Главная — полки, как в ArchiveTune 16: даже трековые
+                    // секции идут каруселью, а не длинным списком.
+                    tracksAsCarousel: true,
                     // Индикатор догрузки — нижним элементом ленты, как
                     // `home_loading_more` в `HomeContent` (HomeScreen.kt:637-653).
-                    footer: more.loadingMore ? const _LoadingMoreFooter() : null,
+                    footer: more.loadingMore
+                        ? const _LoadingMoreFooter()
+                        : null,
                     emptyPlaceholder: EmptyState(
                       icon: Icons.music_note_outlined,
                       // Как `HomeStatePane` (HomeScreen.kt:190-197): значок,
@@ -110,7 +138,7 @@ class HomeScreen extends ConsumerWidget {
                 ),
               );
             },
-            loading: () => const _HomeLoadingPane(),
+            loading: () => const SectionFeedSkeleton(),
             error: (Object error, StackTrace _) => ErrorState(
               message: describeError(error),
               onRetry: () => ref.invalidate(homeSectionsProvider),
@@ -164,53 +192,17 @@ class _LoadingMoreFooter extends StatelessWidget {
   }
 }
 
-/// Заглушка загрузки главной — как `HomeStatePane` с `LoadingIndicator`
-/// (HomeScreen.kt:182-188, 248-249): экран целиком занят центрированным
-/// индикатором Material 3 Expressive.
-///
-/// Индикатор берём из пакета `material_3_expressive` через общую обёртку
-/// [AppProgress] (порт `androidx.compose.material3.LoadingIndicator`), поэтому
-/// форма и размеры (48) совпадают с оригиналом и с остальными экранами.
-class _HomeLoadingPane extends StatelessWidget {
-  const _HomeLoadingPane();
-
-  @override
-  Widget build(BuildContext context) {
-    return const Center(child: AppProgress());
-  }
-}
-
 /// Тональный градиент фона экрана из спецификации ArchiveTune.
 ///
-/// Высота 430, переход `primaryContainer` α0.30 → `secondaryContainer` α0.14 →
-/// прозрачный. Промежуточная остановка — 0.42, как `Brush.verticalGradient`
-/// в `HomeContent`. Градиент задаёт «объём» шапки, не мешая читать содержимое.
+/// Высота 520, два радиальных пятна `primaryContainer` и `tertiaryContainer`
+/// (AlphaBackdrop в `HomeContent`, HomeScreen.kt:325-353). Градиент задаёт
+/// «объём» шапки и гаснет раньше, чем начинаются подписи карточек.
 class _ToneGradient extends StatelessWidget {
   const _ToneGradient();
 
   @override
   Widget build(BuildContext context) {
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return IgnorePointer(
-      child: SizedBox(
-        height: 430,
-        width: double.infinity,
-        child: DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: <Color>[
-                scheme.primaryContainer.withValues(alpha: 0.30),
-                scheme.secondaryContainer.withValues(alpha: 0.14),
-                Colors.transparent,
-              ],
-              stops: const <double>[0.0, 0.42, 1.0],
-            ),
-          ),
-        ),
-      ),
-    );
+    return const ReelTonalBackdrop(height: 520);
   }
 }
 
@@ -287,19 +279,18 @@ class _AccountButton extends StatelessWidget {
             BuildContext context,
             Object error,
             StackTrace? stackTrace,
-          ) =>
-              const Icon(Icons.account_circle, size: 24),
+          ) => const Icon(Icons.account_circle, size: 24),
         ),
       ),
     );
   }
 }
 
-/// Верхние блоки главной: чипы категорий, «Слушать снова» и быстрый набор.
+/// Верхние блоки главной: чипы категорий, «Слушать снова» и «Быстрый набор».
 ///
-/// Все три блока появляются только при реальных данных: чипы — из раздела
-/// «Настроения и жанры» YouTube, полка и плитки — из секций главной. Чего
-/// разбор не отдал, того на экране нет.
+/// Все три блока появляются только при реальных данных: чипы и плитки — из
+/// раздела «Настроения и жанры» и секции «Быстрый выбор» YouTube, полка — из
+/// секций главной. Чего разбор не отдал, того на экране нет.
 class _HomeHeader extends StatelessWidget {
   const _HomeHeader({required this.top});
 
@@ -310,11 +301,16 @@ class _HomeHeader extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        const _CategoryChips(),
+        const StaggeredEntrance(index: 0, child: _CategoryChips()),
         if (top.listenAgain != null)
-          _ListenAgainShelf(section: top.listenAgain!),
-        if (top.quickPicks != null)
-          _QuickPicksTiles(section: top.quickPicks!),
+          StaggeredEntrance(
+            index: 1,
+            child: _ListenAgainCarousel(section: top.listenAgain!),
+          ),
+        StaggeredEntrance(
+          index: 2,
+          child: HomeQuickSet(section: top.quickPicks),
+        ),
       ],
     );
   }
@@ -337,18 +333,20 @@ class _CategoryChips extends ConsumerWidget {
     if (categories.isEmpty) return const SizedBox.shrink();
 
     return HorizontalList(
-      // Высота ряда как в `HomeCategoryChips`: `heightIn(min = 68.dp)`.
-      height: 68,
-      // Отступы ряда — `padding(horizontal = 16.dp, vertical = 10.dp)`.
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      // Высота ряда как в `HomeCategoryChips`: `heightIn(min = 68.dp)`,
+      // сами чипы — 40 по высоте плитки быстрого набора.
+      height: 64,
+      padding: const EdgeInsets.fromLTRB(
+        AppLayout.feedInset,
+        10,
+        AppLayout.feedInset,
+        10,
+      ),
       showScrollbar: false,
       separator: 8,
       itemCount: categories.length,
       itemBuilder: (BuildContext context, int index) {
         final String label = categories[index];
-        // `HomeCategoryChips` держит чип высотой 32 по центру ряда. В
-        // горизонтальном `ListView` ребёнок иначе растянулся бы на всю
-        // высоту, поэтому центрируем явно.
         return Align(
           alignment: Alignment.center,
           child: _CategoryChip(
@@ -368,288 +366,78 @@ class _CategoryChips extends ConsumerWidget {
   }
 }
 
-/// Заголовок блока — вид `HomeSectionHeader` (HomeScreenComponents.kt:210-270):
-/// высота ≥64, отступы 16/8, подпись `titleLarge` semibold.
-class _BlockTitle extends StatelessWidget {
-  const _BlockTitle(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 64),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Align(
-          alignment: Alignment.centerLeft,
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: text.titleLarge?.copyWith(
-              fontWeight: FontWeight.w600,
-              color: scheme.onSurface,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 /// Полка «Слушать снова» — карточки недавно слушавшегося.
 ///
 /// Секцию берём у YouTube как есть (`splitHomeTop`): локальной истории в
 /// проекте пока нет. Заголовок — родной заголовок секции, без переименования.
-class _ListenAgainShelf extends ConsumerWidget {
-  const _ListenAgainShelf({required this.section});
+class _ListenAgainCarousel extends ConsumerWidget {
+  const _ListenAgainCarousel({required this.section});
 
   final BrowseSection section;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Обложка карточки — 128 по сетке; высота карточки целиком — как в
-    // карусели секций (`_CardCarousel`): обложка + две строки подписи.
-    const double cardWidth = AppLayout.gridThumbnailHeight;
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          _BlockTitle(section.title),
-          HorizontalList(
-            height: cardWidth + 96,
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            separator: 24,
-            itemCount: section.items.length,
-            itemBuilder: (BuildContext context, int index) {
-              final BrowseItem item = section.items[index];
-              final Widget card = BrowseItemCard(
-                item: item,
-                width: cardWidth,
-                onPlay: item is ArtistItem
-                    ? null
-                    : (BrowseItem value) => playBrowseItem(
-                          context,
-                          ref,
-                          value,
-                          playContext: tracksOf(section),
-                        ),
-                onTap: (BrowseItem value) =>
-                    openBrowseItem(context, ref, value),
-              );
-              // У треков долгое нажатие открывает меню — как в карусели
-              // секций, иначе из полки меню не вызвать.
-              if (item is TrackItem) {
-                return GestureDetector(
-                  onLongPress: () => showTrackMenu(context, item.track),
-                  child: card,
-                );
-              }
-              return card;
-            },
-          ),
-        ],
-      ),
+    return SectionCarousel(
+      section: section,
+      onItemTap: (BrowseItem item) => openBrowseItem(context, ref, item),
+      onItemPlay: (BrowseItem item) =>
+          playBrowseItem(context, ref, item, playContext: tracksOf(section)),
     );
   }
 }
 
-/// Быстрый набор плиткой — квадратные плитки «Быстрого выбора».
+/// Чип категории — невыбранный `FilterChip` из `HomeCategoryChips`
+/// (HomeScreenComponents.kt:157-193), но крупнее: 40 вместо 32.
 ///
-/// Форма взята у `SpeedDialSection` (HomeScreenComponents.kt:791-1144):
-/// контейнер `surfaceContainerLow` со скруглением large, сетка плиток с
-/// зазором 10. Плитка — обложка во всю площадь, градиент и подпись снизу,
-/// как `SpeedDialGridItem`. Локальных «закреплённых» элементов в проекте нет,
-/// поэтому плитки строятся из секции YouTube, а не из хранилища закреплений;
-/// без секции блока нет.
-class _QuickPicksTiles extends ConsumerWidget {
-  const _QuickPicksTiles({required this.section});
-
-  final BrowseSection section;
-
-  /// Минимальная ширина плитки. По ней считается число колонок: на узком окне
-  /// их три (как 3×3 в оригинале), на широком — больше, чтобы плитки не
-  /// растягивались во весь экран.
-  static const double _minTileWidth = 200;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final List<Track> tracks = tracksOf(section);
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          _BlockTitle(section.title),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Theme.of(context).colorScheme.surfaceContainerLow,
-                borderRadius: BorderRadius.circular(AppLayout.radiusL),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: LayoutBuilder(
-                  builder: (BuildContext context, BoxConstraints constraints) {
-                    final int columns =
-                        (constraints.maxWidth / _minTileWidth)
-                            .floor()
-                            .clamp(3, 6);
-                    return GridView.builder(
-                      shrinkWrap: true,
-                      physics: const NeverScrollableScrollPhysics(),
-                      gridDelegate:
-                          SliverGridDelegateWithFixedCrossAxisCount(
-                        crossAxisCount: columns,
-                        mainAxisSpacing: 10,
-                        crossAxisSpacing: 10,
-                      ),
-                      itemCount: section.items.length,
-                      itemBuilder: (BuildContext context, int index) {
-                        final BrowseItem item = section.items[index];
-                        return _QuickTile(
-                          item: item,
-                          onTap: () => openBrowseItem(context, ref, item),
-                          onPlay: () => playBrowseItem(
-                            context,
-                            ref,
-                            item,
-                            playContext: tracks,
-                          ),
-                        );
-                      },
-                    );
-                  },
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Плитка быстрого набора: обложка, градиент и подпись снизу.
-class _QuickTile extends StatelessWidget {
-  const _QuickTile({
-    required this.item,
-    required this.onTap,
-    required this.onPlay,
-  });
-
-  final BrowseItem item;
-  final VoidCallback onTap;
-  final VoidCallback onPlay;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme text = Theme.of(context).textTheme;
-    return Material(
-      color: Theme.of(context).colorScheme.surfaceContainerHigh,
-      borderRadius: BorderRadius.circular(AppLayout.radiusM),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        // У исполнителя обложка открывает страницу, у остального — играет:
-        // как у карточек карусели.
-        onTap: item is ArtistItem ? onTap : onPlay,
-        child: Stack(
-          fit: StackFit.expand,
-          children: <Widget>[
-            // Скругление задаёт `Material` снаружи, поэтому обложке своё не
-            // нужно — иначе по углам проступал бы фон контейнера.
-            Artwork(url: item.image, radius: BorderRadius.zero),
-            // Градиент под подписью — как `labelGradient` в `SpeedDialGridItem`.
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: 86,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: <Color>[
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.34),
-                      Colors.black.withValues(alpha: 0.78),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              left: 10,
-              right: 6,
-              bottom: 8,
-              child: Text(
-                item.title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.labelLarge?.copyWith(
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Чип категории — вид невыбранного `FilterChip` из `HomeCategoryChips`
-/// (HomeScreenComponents.kt:169-203).
-///
-/// Высота 32 (`FilterChipDefaults.Height`), фон `surfaceContainerHigh` α0.78,
-/// подпись `onSurfaceVariant`, скругление 12 — это `UnselectedShape =
-/// CornerMedium` из токенов AndroidX (`ChipsTokens.kt`). Ведущего значка у
-/// невыбранного чипа в оригинале нет: галочка `done` появляется только у
-/// выбранного, а чип главной ленты ничего не фильтрует — он открывает поиск.
-/// Поэтому значка здесь нет.
-class _CategoryChip extends StatelessWidget {
-  const _CategoryChip({
-    required this.label,
-    required this.onTap,
-  });
+/// Высота 40 и скругление 20 совпадают с плитками быстрого набора по «весу»:
+/// ряд чипов не выглядит служебной строкой под мозаикой. Фон
+/// `surfaceContainerHigh`, подпись `onSurfaceVariant`; ведущего значка нет —
+/// чип не фильтрует, а открывает поиск.
+class _CategoryChip extends StatefulWidget {
+  const _CategoryChip({required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
 
   @override
+  State<_CategoryChip> createState() => _CategoryChipState();
+}
+
+class _CategoryChipState extends State<_CategoryChip> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    return SizedBox(
-      // `FilterChipDefaults.Height` = 32.
-      height: 32,
-      child: Material(
-        color: scheme.surfaceContainerHigh.withValues(alpha: 0.78),
-        // UnselectedShape = CornerMedium = 12 (ChipsTokens.kt).
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: onTap,
-          child: Padding(
-            // Отступ подписи без ведущего значка: `FilterChipDefaults` держит
-            // по 8 с каждой стороны чипа, текст — ещё по 8.
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Center(
-              child: Text(
-                label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: scheme.onSurfaceVariant,
-                    ),
+    return MouseRegion(
+      onEnter: (PointerEnterEvent _) => setState(() => _hovered = true),
+      onExit: (PointerExitEvent _) => setState(() => _hovered = false),
+      child: SizedBox(
+        height: 40,
+        child: Material(
+          color: _hovered
+              ? scheme.primaryContainer
+              : scheme.surfaceContainerHigh,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(20),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 18),
+              child: Center(
+                child: Text(
+                  widget.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                    color: _hovered
+                        ? scheme.onPrimaryContainer
+                        : scheme.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
               ),
             ),
           ),

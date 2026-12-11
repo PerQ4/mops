@@ -93,7 +93,7 @@ abstract final class AppLayout {
 
   /// Радиус обложки в списке и в сетке.
   static const double thumbnailRadius = 10;
-  static const double gridThumbnailRadius = 8;
+  static const double gridThumbnailRadius = 18;
 
   /// Ширина боковой панели с навигацией и библиотекой на широком экране.
   static const double sidebarWidth = 280;
@@ -205,6 +205,48 @@ abstract final class AppLayout {
 
   /// Карточки в каруселях (альбомы, исполнители, плейлисты).
   static const double cardWidth = 160;
+
+  // ------------------------------------------------- главная: ритм и карусели
+  //
+  // Числа взяты из `HomeScreen.kt` и `HomeScreenComponents.kt` ветки 16.1:
+  // `HomeSectionSpacing` = 28, заголовок секции — 64 в высоту, отступ края 20
+  // (у них `start = 20.dp`, `end = 12.dp`, но лента начинается с того же 20).
+  // Отдельные константы, а не «на глаз»: все секции главной и обзора обязаны
+  // стоять на одном ритме, иначе лента снова начнёт «дышать» вразнобой.
+
+  /// Промежуток между блоками ленты — `HomeSectionSpacing`.
+  static const double feedSectionGap = 28;
+
+  /// Горизонтальный отступ заголовка и ленты секции.
+  static const double feedInset = 20;
+
+  /// Минимальная высота заголовка секции (`heightIn(min = 64.dp)`).
+  static const double feedHeaderHeight = 64;
+
+  /// Ширина карточки карусели: крупнее прежних 128, чтобы обложка читалась
+  /// с дивана, но меньше прежних 160-карточек сетки — так на 1280 в кадр
+  /// попадает 5 карточек и виден «хвост» следующей.
+  static const double carouselCardWidth = 176;
+
+  /// То же на телефонной раскладке: карточка уже, иначе в 420 помещается
+  /// всего две и карусель теряет смысл.
+  static const double carouselCardWidthCompact = 152;
+
+  /// Зазор между карточками карусели.
+  static const double carouselCardGap = 16;
+
+  /// Сторона круглой стрелки карусели.
+  static const double carouselArrowSize = 40;
+
+  /// Плитки «Быстрого набора»: три высоты, из которых складывается
+  /// staggered-раскладка. Ширина колонки считается по месту.
+  static const double quickTileMinColumn = 176;
+  static const double quickTileShort = 96;
+  static const double quickTileMedium = 124;
+  static const double quickTileTall = 152;
+
+  /// Зазор между плитками «Быстрого набора».
+  static const double quickTileGap = 12;
 
   /// Круглые аватары исполнителей.
   static const double artistAvatar = 136;

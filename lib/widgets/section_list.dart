@@ -7,9 +7,8 @@ import '../features/common/navigation.dart';
 import '../state/catalog_providers.dart';
 import '../state/player_controller.dart';
 import 'artwork.dart';
-import 'horizontal_list.dart';
 import 'media_card.dart';
-import 'track_menu.dart';
+import 'section_carousel.dart';
 import 'track_tile.dart';
 
 /// Запускает элемент карусели — нажатие на обложку.
@@ -23,8 +22,9 @@ Future<void> playBrowseItem(
   BrowseItem item, {
   List<Track>? playContext,
 }) async {
-  final PlayerController controller =
-      ref.read(playerControllerProvider.notifier);
+  final PlayerController controller = ref.read(
+    playerControllerProvider.notifier,
+  );
 
   switch (item) {
     case TrackItem(:final Track track):
@@ -51,8 +51,9 @@ Future<void> playBrowseItem(
           ),
         );
       } else if (playlist.id.isNotEmpty) {
-        final Playlist full =
-            await ref.read(playlistProvider(playlist.id).future);
+        final Playlist full = await ref.read(
+          playlistProvider(playlist.id).future,
+        );
         if (full.tracks.isNotEmpty) controller.playQueue(full.tracks);
       }
 
@@ -106,11 +107,11 @@ Future<void> _openTrackAlbum(
   }
 
   // Контроллер читаем до ожидания: после `await` ref может быть уже мёртв.
-  final PlayerController controller =
-      ref.read(playerControllerProvider.notifier);
+  final PlayerController controller = ref.read(
+    playerControllerProvider.notifier,
+  );
   try {
-    final AlbumRef? album =
-        await ref.read(trackAlbumProvider(track.id).future);
+    final AlbumRef? album = await ref.read(trackAlbumProvider(track.id).future);
     if (!context.mounted) return;
     if (album != null && album.isNavigable) {
       AppRoutes.album(context, album.id!);
@@ -130,10 +131,11 @@ List<Track> tracksOf(BrowseSection section) => section.items
 
 /// Список секций главной и подобных страниц.
 ///
-/// Форма взята у ArchiveTune: секция с треками показывается **обычным
-/// списком**, а не каруселью карточек — так треки читаются и не «дёргаются».
-/// Карусель остаётся только для альбомов, исполнителей и плейлистов, где
-/// важна обложка.
+/// Форма взята у ArchiveTune: секция-карусель — единый компонент
+/// [SectionCarousel] с одинаковыми карточками, снапом и стрелками. Секции из
+/// одних треков по умолчанию показываются обычным списком: так они читаются и
+/// не «дёргаются» (поиск рассчитывает именно на это). Главная и обзор
+/// включают [tracksAsCarousel], чтобы лента целиком состояла из каруселей.
 class SectionListView extends ConsumerWidget {
   const SectionListView({
     super.key,
@@ -143,6 +145,8 @@ class SectionListView extends ConsumerWidget {
     this.footer,
     this.emptyPlaceholder,
     this.trackPreviewLimit = 5,
+    this.itemWrapper,
+    this.tracksAsCarousel = false,
   });
 
   final List<BrowseSection> sections;
@@ -158,147 +162,112 @@ class SectionListView extends ConsumerWidget {
   /// Сколько треков показывать в секции до кнопки «Все».
   final int trackPreviewLimit;
 
+  /// Обёртка каждой секции — например, каскадное появление по индексу.
+  /// Индекс — порядковый номер секции в ленте (с нуля). `null` — секции
+  /// строятся как раньше.
+  final Widget Function(int index, Widget child)? itemWrapper;
+
+  /// Показывать даже чисто трековые секции каруселью карточек.
+  ///
+  /// Главная и обзор — да: у ArchiveTune 16 лента состоит из полок. Поиск —
+  /// нет: там треки удобнее списком.
+  final bool tracksAsCarousel;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    if (sections.isEmpty) {
+    // Пустые секции не рисуем вовсе: заголовок без содержимого — та самая
+    // «пустота», которую не должен показывать экран.
+    final List<BrowseSection> visible = sections
+        .where((BrowseSection section) => section.items.isNotEmpty)
+        .toList(growable: false);
+    if (visible.isEmpty) {
       return emptyPlaceholder ?? const SizedBox.shrink();
     }
 
     // Плоский список без подписей (результаты поиска) показываем без «шапок»,
     // чтобы не плодить лишние заголовки.
-    final bool flat = sections.length == 1 && sections.first.title.isEmpty;
+    final bool flat = visible.length == 1 && visible.first.title.isEmpty;
 
     return ContentWidth(
       child: ListView.builder(
-      // Отступ снизу под плавающий островок: содержимое по-прежнему уходит
-      // под него, но последние строки можно доскроллить выше.
-      padding: padding.copyWith(
-        bottom: padding.bottom + AppLayout.floatingDockClearance,
-      ),
-      itemCount: sections.length +
-          (header != null ? 1 : 0) +
-          (footer != null ? 1 : 0),
-      itemBuilder: (BuildContext context, int index) {
-        if (header != null) {
-          if (index == 0) return header!;
-          index -= 1;
-        }
-        // Нижний элемент идёт после всех секций.
-        if (footer != null && index == sections.length) return footer!;
+        // Отступ снизу под плавающий островок: содержимое по-прежнему уходит
+        // под него, но последние строки можно доскроллить выше.
+        padding: padding.copyWith(
+          bottom: padding.bottom + AppLayout.floatingDockClearance,
+        ),
+        itemCount:
+            visible.length +
+            (header != null ? 1 : 0) +
+            (footer != null ? 1 : 0),
+        itemBuilder: (BuildContext context, int index) {
+          if (header != null) {
+            if (index == 0) return header!;
+            index -= 1;
+          }
+          // Нижний элемент идёт после всех секций.
+          if (footer != null && index == visible.length) return footer!;
 
-        final BrowseSection section = sections[index];
-        return flat
-            ? _TrackRows(section: section, showTitle: false)
-            : _Section(section: section, trackPreviewLimit: trackPreviewLimit);
-      },
+          final BrowseSection section = visible[index];
+          final Widget item = flat
+              ? _TrackRows(section: section, showTitle: false)
+              : _Section(
+                  section: section,
+                  trackPreviewLimit: trackPreviewLimit,
+                  tracksAsCarousel: tracksAsCarousel,
+                );
+          // Индекс — номер секции: шапка и подвал в каскад не входят.
+          return itemWrapper?.call(index, item) ?? item;
+        },
       ),
     );
   }
 }
 
-/// Одна секция: либо список треков, либо карусель карточек.
+/// Одна секция: карусель карточек или список треков.
 class _Section extends ConsumerWidget {
-  const _Section({required this.section, required this.trackPreviewLimit});
+  const _Section({
+    required this.section,
+    required this.trackPreviewLimit,
+    required this.tracksAsCarousel,
+  });
 
   final BrowseSection section;
   final int trackPreviewLimit;
+  final bool tracksAsCarousel;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final List<Track> tracks = tracksOf(section);
-    final bool isTrackSection = tracks.isNotEmpty && tracks.length == section.items.length;
+    final bool isTrackSection =
+        tracks.isNotEmpty && tracks.length == section.items.length;
 
-    final Widget body = isTrackSection
-        ? _TrackRows(section: section, limit: trackPreviewLimit)
-        : _CardCarousel(section: section);
+    if (!isTrackSection || tracksAsCarousel) {
+      return SectionCarousel(
+        section: section,
+        onItemTap: (BrowseItem item) => openBrowseItem(context, ref, item),
+        onItemPlay: (BrowseItem item) =>
+            playBrowseItem(context, ref, item, playContext: tracks),
+        // «Слушать все» имеет смысл только у секции из треков: у альбомов и
+        // плейлистов очередь пришлось бы собирать сетью, а кнопки для этого
+        // в источнике нет.
+        onPlayAll: isTrackSection && tracks.length > 1
+            ? () => ref
+                  .read(playerControllerProvider.notifier)
+                  .playQueue(tracks, shuffle: true)
+            : null,
+      );
+    }
 
-    // Промежуток между секциями — 18 по спецификации. Отступ снизу, а не
-    // сверху: так у последней секции не остаётся «висящей» пустоты сверху.
     return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: body,
-    );
-  }
-}
-
-/// Заголовок секции в стиле ArchiveTune — `HomeSectionHeader`.
-///
-/// Высота ≥64, отступ 16 по горизонтали и 8 по вертикали, строки в колонке
-/// прижаты к центру. Название — `titleLarge` semibold цвета `onSurface`,
-/// надпись-ярлык — `labelLarge` цвета `onSurfaceVariant`. Кнопка «Слушать все»
-/// (`OutlinedButton`, ≥40 в высоту и ≥88 в ширину) показывается только там,
-/// где есть продолжение.
-class _SectionTitle extends StatelessWidget {
-  const _SectionTitle({required this.title, this.label, this.onShowAll});
-
-  final String title;
-
-  /// Вторая, мелкая строка над названием (`section.label` в оригинале).
-  final String? label;
-  final VoidCallback? onShowAll;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 64),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Row(
-          children: <Widget>[
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  if (label != null && label!.isNotEmpty)
-                    Text(
-                      label!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: text.labelLarge?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (onShowAll != null) ...<Widget>[
-              const SizedBox(width: 12),
-              // В оригинале это `OutlinedButton` с `heightIn(min = 40.dp)` и
-              // `widthIn(min = 88.dp)` и текстом `play_all` = «Прослушать все».
-              OutlinedButton(
-                onPressed: onShowAll,
-                style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(88, 40),
-                ),
-                child: const Text('Прослушать все'),
-              ),
-            ],
-          ],
-        ),
-      ),
+      padding: const EdgeInsets.only(bottom: AppLayout.feedSectionGap),
+      child: _TrackRows(section: section, limit: trackPreviewLimit),
     );
   }
 }
 
 /// Секция треков обычным списком.
 class _TrackRows extends ConsumerWidget {
-  const _TrackRows({
-    required this.section,
-    this.limit,
-    this.showTitle = true,
-  });
+  const _TrackRows({required this.section, this.limit, this.showTitle = true});
 
   final BrowseSection section;
   final int? limit;
@@ -309,20 +278,26 @@ class _TrackRows extends ConsumerWidget {
     final List<Track> tracks = tracksOf(section);
     if (tracks.isEmpty) return const SizedBox.shrink();
 
-    final int shown = limit == null ? tracks.length : tracks.length.clamp(0, limit!);
+    final int shown = limit == null
+        ? tracks.length
+        : tracks.length.clamp(0, limit!);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         if (showTitle && section.title.isNotEmpty)
-          _SectionTitle(
+          SectionHeader(
             title: section.title,
             label: section.subtitle,
-            onShowAll: tracks.length > shown
-                ? () => ref
-                    .read(playerControllerProvider.notifier)
-                    .playQueue(tracks, shuffle: true)
-                : null,
+            actions: tracks.length > shown
+                ? <Widget>[
+                    SectionPlayButton(
+                      onPressed: () => ref
+                          .read(playerControllerProvider.notifier)
+                          .playQueue(tracks, shuffle: true),
+                    ),
+                  ]
+                : const <Widget>[],
           ),
         for (int i = 0; i < shown; i++)
           TrackTile(
@@ -331,69 +306,6 @@ class _TrackRows extends ConsumerWidget {
                 .read(playerControllerProvider.notifier)
                 .playTrack(tracks[i], context: tracks),
           ),
-      ],
-    );
-  }
-}
-
-/// Карусель карточек: альбомы, исполнители, плейлисты.
-class _CardCarousel extends ConsumerWidget {
-  const _CardCarousel({required this.section});
-
-  final BrowseSection section;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    // Обложка карточки — 128 по сетке спецификации. Круглым аватарам тоже
-    // хватает 128: карточка шире не нужна, подписи у них в одну строку.
-    const double cardWidth = AppLayout.gridThumbnailHeight;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: <Widget>[
-        if (section.title.isNotEmpty)
-          _SectionTitle(title: section.title, label: section.subtitle),
-        HorizontalList(
-          // Высота зафиксирована константой — карусель не «прыгает». Разбор
-          // высоты `GridItem` (Items.kt:274-310): внешний отступ 12 + обложка
-          // 128 + зазор 6 + заголовок `bodyLarge` (24) + зазор 2 + подпись
-          // `bodyMedium` в две строки (40) + внешний отступ 12 = 224, то есть
-          // `cardWidth + 96`.
-          height: cardWidth + 96,
-          // Отступ края 12 и зазор 24 — это внешний `padding(12.dp)` у
-          // каждого `GridItem` в оригинале (12 слева + 12 справа между
-          // карточками). Заголовок секции при этом стоит на 16.
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          separator: 24,
-          itemCount: section.items.length,
-          itemBuilder: (BuildContext context, int index) {
-            final BrowseItem item = section.items[index];
-            final Widget card = BrowseItemCard(
-              item: item,
-              width: cardWidth,
-              // У исполнителя обложка открывает его страницу, а не играет:
-              // в ArchiveTune карточка исполнителя — это ссылка, а не запуск.
-              onPlay: item is ArtistItem
-                  ? null
-                  : (BrowseItem value) => playBrowseItem(
-                        context,
-                        ref,
-                        value,
-                        playContext: tracksOf(section),
-                      ),
-              onTap: (BrowseItem value) => openBrowseItem(context, ref, value),
-            );
-            // У карточек треков долгое нажатие открывает то же меню, что и
-            // строка списка: иначе из карусели меню не вызвать вовсе.
-            if (item is TrackItem) {
-              return GestureDetector(
-                onLongPress: () => showTrackMenu(context, item.track),
-                child: card,
-              );
-            }
-            return card;
-          },
-        ),
       ],
     );
   }
@@ -430,30 +342,30 @@ class TrackListView extends ConsumerWidget {
 
     return ContentWidth(
       child: ListView.builder(
-      // Отступ снизу под плавающий островок.
-      padding: padding.copyWith(
-        bottom: padding.bottom + AppLayout.floatingDockClearance,
-      ),
-      itemCount: tracks.length + (header != null ? 1 : 0),
-      itemBuilder: (BuildContext context, int index) {
-        if (header != null) {
-          if (index == 0) return header!;
-          index -= 1;
-        }
+        // Отступ снизу под плавающий островок.
+        padding: padding.copyWith(
+          bottom: padding.bottom + AppLayout.floatingDockClearance,
+        ),
+        itemCount: tracks.length + (header != null ? 1 : 0),
+        itemBuilder: (BuildContext context, int index) {
+          if (header != null) {
+            if (index == 0) return header!;
+            index -= 1;
+          }
 
-        final Track track = tracks[index];
-        final bool isCurrent = currentId == track.id;
+          final Track track = tracks[index];
+          final bool isCurrent = currentId == track.id;
 
-        return TrackTile(
-          track: track,
-          leadingNumber: showNumbers ? index + 1 : null,
-          isCurrent: isCurrent,
-          isPlaying: isCurrent && isPlaying,
-          onTap: () => ref
-              .read(playerControllerProvider.notifier)
-              .playTrack(track, context: queue),
-        );
-      },
+          return TrackTile(
+            track: track,
+            leadingNumber: showNumbers ? index + 1 : null,
+            isCurrent: isCurrent,
+            isPlaying: isCurrent && isPlaying,
+            onTap: () => ref
+                .read(playerControllerProvider.notifier)
+                .playTrack(track, context: queue),
+          );
+        },
       ),
     );
   }
@@ -496,8 +408,9 @@ class PageHeader extends StatelessWidget {
     );
 
     final Widget info = Column(
-      crossAxisAlignment:
-          wide ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+      crossAxisAlignment: wide
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.center,
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         Text(
@@ -557,11 +470,7 @@ class PageHeader extends StatelessWidget {
               ],
             )
           : Column(
-              children: <Widget>[
-                artwork,
-                const SizedBox(height: 18),
-                info,
-              ],
+              children: <Widget>[artwork, const SizedBox(height: 18), info],
             ),
     );
   }

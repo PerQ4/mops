@@ -11,7 +11,7 @@ import '../../data/models/models.dart';
 /// как есть.
 List<BrowseSection> curateHomeSections(List<BrowseSection> sections) {
   final List<({int index, BrowseSection section, String label, int rank})>
-      ranked = <({int index, BrowseSection section, String label, int rank})>[];
+  ranked = <({int index, BrowseSection section, String label, int rank})>[];
 
   for (int i = 0; i < sections.length; i++) {
     final BrowseSection section = sections[i];
@@ -34,10 +34,15 @@ List<BrowseSection> curateHomeSections(List<BrowseSection> sections) {
     return byRank != 0 ? byRank : a.index.compareTo(b.index);
   });
 
+  // Одинаковые подписи не повторяем: YouTube нередко отдаёт несколько
+  // «похожих» полок, и после приведения они назывались бы «Плейлисты для вас»
+  // три раза подряд. Первая получает подпись ArchiveTune, следующие — свой
+  // исходный заголовок: так видно, чем полки отличаются.
+  final Set<String> usedLabels = <String>{};
   return <BrowseSection>[
     for (final ({int index, BrowseSection section, String label, int rank}) e
         in ranked)
-      _renamed(e.section, e.label),
+      _renamed(e.section, usedLabels.add(e.label) ? e.label : e.section.title),
   ];
 }
 
@@ -89,8 +94,9 @@ HomeTopBlocks splitHomeTop(List<BrowseSection> sections) {
   // Если после выноса в ленте не осталось ни одной непустой секции, отдельные
   // блоки показывать нельзя: `SectionListView` при пустом списке секций рисует
   // заглушку «не найдено» и шапку пропускает. Тогда оставляем всё как есть.
-  final bool restHasContent =
-      rest.any((BrowseSection section) => section.items.isNotEmpty);
+  final bool restHasContent = rest.any(
+    (BrowseSection section) => section.items.isNotEmpty,
+  );
   if ((listenAgain != null || quickPicks != null) && !restHasContent) {
     return HomeTopBlocks(sections: curateHomeSections(sections));
   }
@@ -159,8 +165,8 @@ BrowseSection _renamed(BrowseSection section, String label) {
 /// чтобы заголовки секций совпадали с nightly-сборкой дословно. Исключение —
 /// «Слушать снова»: так полку недавнего называет YouTube Music, у ArchiveTune
 /// ей соответствует `keep_listening`.
-const List<(String label, List<String> markers)> _knownLabels =
-    <(String, List<String>)>[
+const List<(String label, List<String> markers)>
+_knownLabels = <(String, List<String>)>[
   (
     // Полка недавнего прослушивания. ArchiveTune зовёт её
     // `keep_listening` («Продолжайте слушать»), YouTube — «Слушать снова»;
@@ -190,13 +196,13 @@ const List<(String label, List<String> markers)> _knownLabels =
     ],
   ),
   (
-    'Новые клипы',
+    // ArchiveTune 16 называет полку видеоклипов «Top music videos»; в наших
+    // источниках это секция клипов YouTube, поэтому подпись — «Видеоклипы
+    // для вас», как в задаче.
+    'Видеоклипы для вас',
     <String>['клип', 'video', 'видео'],
   ),
-  (
-    'Новые релизы',
-    <String>['релиз', 'release', 'нов', 'new'],
-  ),
+  ('Новые релизы', <String>['релиз', 'release', 'нов', 'new']),
   (
     'Хиты и чарты',
     <String>[
@@ -218,14 +224,7 @@ const List<(String label, List<String> markers)> _knownLabels =
   (
     // ArchiveTune: `<string name="similar_to">Похоже на</string>`.
     'Похоже на',
-    <String>[
-      'похож',
-      'similar',
-      'related',
-      'исполнител',
-      'artist',
-      'артист',
-    ],
+    <String>['похож', 'similar', 'related', 'исполнител', 'artist', 'артист'],
   ),
   (
     'Плейлисты для вас',
@@ -272,7 +271,7 @@ int _rankOf(String label) {
       return 5;
     case 'Хиты и чарты':
       return 6;
-    case 'Новые клипы':
+    case 'Видеоклипы для вас':
       return 7;
   }
   return 100;

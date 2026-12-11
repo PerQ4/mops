@@ -1,13 +1,16 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/theme/layout.dart';
+import '../core/theme/motion.dart';
 import '../data/models/models.dart';
 import 'artist_line.dart';
 import 'artwork.dart';
 import 'entity_menu.dart';
+import 'press_morph.dart';
 import 'track_menu.dart';
 
 /// videoId, спрятанный в адресе обложки (`i.ytimg.com/vi/<id>/…`).
@@ -28,11 +31,11 @@ String? videoIdFromThumbnails(List<Thumbnail> thumbnails) {
 
 /// Элемент, который на самом деле играется (трек или восстановленный клип).
 bool isPlayableItem(BrowseItem item) => switch (item) {
-      TrackItem() => true,
-      PlaylistItem(:final Playlist playlist) => playlist.id.isEmpty &&
-          videoIdFromThumbnails(playlist.thumbnails) != null,
-      _ => false,
-    };
+  TrackItem() => true,
+  PlaylistItem(:final Playlist playlist) =>
+    playlist.id.isEmpty && videoIdFromThumbnails(playlist.thumbnails) != null,
+  _ => false,
+};
 
 /// Карточка карусели: обложка, заголовок, подпись.
 ///
@@ -40,7 +43,11 @@ bool isPlayableItem(BrowseItem item) => switch (item) {
 /// текста и карусель не «дёргается» при прокрутке. Форма — из спецификации
 /// ArchiveTune: обложка с радиусом 8, заголовок `bodyLarge` bold в одну
 /// строку, подпись `bodyMedium` до двух строк.
-class MediaCard extends StatelessWidget {
+///
+/// Наведение мыши приподнимает обложку и обводит её тонкой рамкой — тот же
+/// отклик, что у плиток быстрого набора. Само нажатие по-прежнему показывает
+/// `PressMorph`: hover не заменяет, а дополняет его.
+class MediaCard extends StatefulWidget {
   const MediaCard({
     super.key,
     required this.title,
@@ -95,48 +102,87 @@ class MediaCard extends StatelessWidget {
   final void Function(Offset globalPosition)? onSecondaryTap;
 
   @override
+  State<MediaCard> createState() => _MediaCardState();
+}
+
+class _MediaCardState extends State<MediaCard> {
+  bool _hovered = false;
+
+  void _setHovered(bool value) {
+    if (_hovered == value) return;
+    setState(() => _hovered = value);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final TextTheme text = Theme.of(context).textTheme;
     final ColorScheme scheme = Theme.of(context).colorScheme;
-    final double art = artworkSize ?? width;
-    final VoidCallback artworkTap = onPlay ?? onTap;
+    final double art = widget.artworkSize ?? widget.width;
+    final VoidCallback artworkTap = widget.onPlay ?? widget.onTap;
+    final double artRadius = widget.circular
+        ? art / 2
+        : AppLayout.gridThumbnailRadius;
 
     // Две зоны нажатия вместо одной: обложка запускает, подпись открывает
     // страницу. Раньше нажатие в любом месте открывало страницу, и запустить
     // карточку из ленты было нельзя.
     final Widget card = SizedBox(
-      width: width,
+      width: widget.width,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
-          InkWell(
-            onTap: artworkTap,
-            borderRadius: BorderRadius.circular(
-              circular ? art / 2 : AppLayout.gridThumbnailRadius,
-            ),
-            child: Stack(
-              children: <Widget>[
-                Artwork(
-                  url: imageUrl,
-                  size: art,
-                  icon: icon,
-                  heroTag: heroTag,
-                  radius: BorderRadius.circular(
-                    circular ? art / 2 : AppLayout.gridThumbnailRadius,
-                  ),
+          // Обложка проседает под пальцем и пружинит обратно — отклик
+          // ArchiveTune 16. Жест передаётся в PressMorph, поэтому InkWell
+          // здесь больше не нужен.
+          MouseRegion(
+            onEnter: (PointerEnterEvent _) => _setHovered(true),
+            onExit: (PointerExitEvent _) => _setHovered(false),
+            child: AnimatedScale(
+              scale: _hovered ? 1.02 : 1,
+              duration: AppMotion.hoverFade.duration,
+              curve: AppMotion.hoverFade.curve,
+              child: PressMorph(
+                onTap: artworkTap,
+                borderRadius: artRadius,
+                child: Stack(
+                  children: <Widget>[
+                    Artwork(
+                      url: widget.imageUrl,
+                      size: art,
+                      icon: widget.icon,
+                      heroTag: widget.heroTag,
+                      radius: BorderRadius.circular(artRadius),
+                    ),
+                    if (widget.showPlay)
+                      // Кнопка play по центру обложки — как `OverlayPlayButton`
+                      // в `SongGridItem`. Она внутри PressMorph, поэтому
+                      // сжимается вместе с обложкой.
+                      Positioned.fill(
+                        child: Center(child: _PlayBadge(onTap: artworkTap)),
+                      ),
+                    // Рамка наведения: не двигает раскладку и не ловит мышь.
+                    if (_hovered)
+                      Positioned.fill(
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(artRadius),
+                              border: Border.all(
+                                color: scheme.primary.withValues(alpha: 0.55),
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                if (showPlay)
-                  // Кнопка play по центру обложки — как `OverlayPlayButton`
-                  // в `SongGridItem`.
-                  Positioned.fill(
-                    child: Center(child: _PlayBadge(onTap: artworkTap)),
-                  ),
-              ],
+              ),
             ),
           ),
           InkWell(
-            onTap: onTap,
+            onTap: widget.onTap,
             borderRadius: BorderRadius.circular(AppLayout.radiusS),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -146,26 +192,36 @@ class MediaCard extends StatelessWidget {
                 // в `GridItem`.
                 const SizedBox(height: 6),
                 Text(
-                  title,
+                  widget.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w700),
+                  style: text.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    // Наведение подкрашивает название: карточка целиком
+                    // отзывается на курсор, а не только обложка.
+                    color: _hovered ? scheme.primary : null,
+                  ),
                 ),
-                if (subtitleArtists != null || 
-                    (subtitle != null && subtitle!.isNotEmpty)) ...<Widget>[
+                if (widget.subtitleArtists != null ||
+                    (widget.subtitle != null &&
+                        widget.subtitle!.isNotEmpty)) ...<Widget>[
                   const SizedBox(height: 2),
-                  if (subtitleArtists != null)
+                  if (widget.subtitleArtists != null)
                     ArtistLine(
-                      artists: subtitleArtists!,
+                      artists: widget.subtitleArtists!,
                       maxLines: 2,
-                      style: text.bodyMedium?.copyWith(color: scheme.secondary),
+                      style: text.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     )
                   else
                     Text(
-                      subtitle!,
+                      widget.subtitle!,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: text.bodyMedium?.copyWith(color: scheme.secondary),
+                      style: text.bodyMedium?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
                     ),
                 ],
               ],
@@ -177,13 +233,15 @@ class MediaCard extends StatelessWidget {
 
     // Обёртка нужна только ради вторичного жеста: обычные нажатия она не
     // перехватывает и в арене распознавателей не участвует.
-    if (onSecondaryTap == null) return card;
+    final void Function(Offset globalPosition)? secondary =
+        widget.onSecondaryTap;
+    if (secondary == null) return card;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       // `onSecondaryTapUp`, а не `onSecondaryTap`: нужна точка нажатия,
       // чтобы поставить меню у курсора.
       onSecondaryTapUp: (TapUpDetails details) =>
-          onSecondaryTap!(details.globalPosition),
+          secondary(details.globalPosition),
       child: card,
     );
   }
@@ -202,16 +260,33 @@ class _PlayBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.black.withValues(alpha: 0.6),
-      shape: const CircleBorder(),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        child: const SizedBox(
-          width: 36,
-          height: 36,
-          child: Icon(Icons.play_arrow_rounded, size: 20, color: Colors.white),
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.35),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Material(
+        color: scheme.primaryContainer,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 46,
+            height: 46,
+            child: Icon(
+              Icons.play_arrow_rounded,
+              size: 26,
+              color: scheme.onPrimaryContainer,
+            ),
+          ),
         ),
       ),
     );
@@ -243,34 +318,37 @@ class BrowseItemCard extends ConsumerWidget {
     // Вместе с подписью достаём и исполнителей: у трека подпись собирается
     // из них, чтобы каждое имя вело на свою страницу.
     final (String? subtitle, bool circular, IconData icon, List<ArtistRef>?)
-        info = switch (item) {
+    info = switch (item) {
       TrackItem(:final Track track) => (
-          track.artistLine,
-          false,
-          Icons.music_note,
-          track.artists,
-        ),
+        track.artistLine,
+        false,
+        Icons.music_note,
+        track.artists,
+      ),
       AlbumItem(:final Album album) => (
-          album.year ?? album.artistLine,
-          false,
-          Icons.album_outlined,
-          null,
-        ),
+        album.year ?? album.artistLine,
+        false,
+        Icons.album_outlined,
+        null,
+      ),
       ArtistItem() => (null, true, Icons.person_outline, null),
       PlaylistItem(:final Playlist playlist) => (
-          playlist.author,
-          false,
-          Icons.queue_music,
-          null,
-        ),
+        playlist.author,
+        false,
+        Icons.queue_music,
+        null,
+      ),
     };
-    final (String? subtitle, bool circular, IconData icon,
-        List<ArtistRef>? subtitleArtists) = info;
+    final (
+      String? subtitle,
+      bool circular,
+      IconData icon,
+      List<ArtistRef>? subtitleArtists,
+    ) = info;
 
-    // Круглый аватар не должен быть шире карточки — иначе обрезка по краям.
-    final double? avatarSize = circular
-        ? (width < AppLayout.artistAvatar ? width : AppLayout.artistAvatar)
-        : null;
+    // Круглый аватар занимает всю ширину карточки: иначе он был бы ниже
+    // квадратных обложек, и карусель «прыгала» бы по высоте.
+    final double? avatarSize = circular ? width : null;
 
     return MediaCard(
       title: item.title,
@@ -320,20 +398,20 @@ class BrowseItemCard extends ConsumerWidget {
             : null;
         if (videoId != null) {
           return (Offset _) => unawaited(
-                showTrackMenu(
-                  context,
-                  Track(
-                    id: videoId,
-                    title: playlist.title,
-                    thumbnails: playlist.thumbnails,
-                  ),
-                ),
-              );
+            showTrackMenu(
+              context,
+              Track(
+                id: videoId,
+                title: playlist.title,
+                thumbnails: playlist.thumbnails,
+              ),
+            ),
+          );
         }
         if (playlist.id.isEmpty) return null;
         return (Offset position) => unawaited(
-              showPlaylistMenu(context, ref, playlist, position: position),
-            );
+          showPlaylistMenu(context, ref, playlist, position: position),
+        );
     }
   }
 }
