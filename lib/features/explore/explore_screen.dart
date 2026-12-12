@@ -419,9 +419,9 @@ class _ExploreMoodTiles extends StatelessWidget {
             QuickTile(
               title: titles[i],
               icon: Icons.explore_rounded,
-              size: i % 5 == 0
-                  ? QuickTileSize.tall
-                  : (i.isEven ? QuickTileSize.medium : QuickTileSize.short),
+              // У настроений нет обложек — для «Обзора» оставляем тональную
+              // подложку; «Быстрый набор» этот режим не использует.
+              tonal: true,
               onTap: () => AppRoutes.searchWithQuery(context, titles[i]),
             ),
         ],

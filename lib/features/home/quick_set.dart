@@ -14,7 +14,7 @@ import '../../widgets/section_carousel.dart';
 import '../../widgets/track_menu.dart';
 import '../common/navigation.dart';
 
-/// «Быстрый набор» — мозаика треков и альбомов под шапкой главной.
+/// «Быстрый набор» — квадратная сетка треков и альбомов под шапкой главной.
 ///
 /// Как `speedDialItems` в ArchiveTune (`home/HomeModels.kt`): это не рубрики,
 /// а музыка, которую можно сразу включить или открыть. Треки берутся из
@@ -100,29 +100,22 @@ class HomeQuickSet extends ConsumerWidget {
 
     return QuickTile(
       title: track.title,
-      subtitle: track.artistLine,
       imageUrl: track.thumbnails.sized(512),
       imageFallbacks: _trackFallbacks(track.id),
-      icon: Icons.play_arrow_rounded,
+      icon: Icons.music_note_rounded,
       onTap: play,
       onPlay: play,
       onSecondaryTap: (Offset _) => unawaited(showTrackMenu(context, track)),
     );
   }
 
-  /// Плитка альбома: подпись «название / год или исполнитель», клик открывает
-  /// страницу альбома.
+  /// Плитка альбома: название и шеврон перехода; клик открывает страницу.
   QuickTile _albumTile(BuildContext context, Album album) {
-    final String year = album.year?.trim() ?? '';
-    final String? subtitle = year.isNotEmpty
-        ? year
-        : (album.artistLine.isEmpty ? null : album.artistLine);
     return QuickTile(
       title: album.title,
-      subtitle: subtitle,
       imageUrl: album.thumbnails.sized(512),
       icon: Icons.album_rounded,
-      preferTall: true,
+      showChevron: true,
       onTap: () => unawaited(AppRoutes.album(context, album.id)),
     );
   }

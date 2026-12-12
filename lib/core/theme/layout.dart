@@ -238,12 +238,16 @@ abstract final class AppLayout {
   /// Сторона круглой стрелки карусели.
   static const double carouselArrowSize = 40;
 
-  /// Плитки «Быстрого набора»: три высоты, из которых складывается
-  /// staggered-раскладка. Ширина колонки считается по месту.
-  static const double quickTileMinColumn = 176;
-  static const double quickTileShort = 96;
-  static const double quickTileMedium = 124;
-  static const double quickTileTall = 152;
+  /// Плитки «Быстрого набора»: квадрат со стороной не меньше этой.
+  /// Колонок столько, сколько влезает по ширине, но не больше шести.
+  static const double quickTileMinColumn = 150;
+
+  /// Предел стороны квадратной плитки для случая, когда данных совсем мало:
+  /// две-три плитки не должны превращаться в огромные полотна.
+  static const double quickTileMaxColumn = 240;
+
+  /// Высота нижнего скрима плитки — 86 dp из `SpeedDialGridItem`.
+  static const double quickTileScrimHeight = 86;
 
   /// Зазор между плитками «Быстрого набора».
   static const double quickTileGap = 12;
