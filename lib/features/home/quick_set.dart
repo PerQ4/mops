@@ -160,16 +160,20 @@ class HomeQuickSet extends ConsumerWidget {
           : AlbumRef(name: event.album!),
       thumbnails: <Thumbnail>[
         Thumbnail(
-          url: 'https://i.ytimg.com/vi/${event.trackId}/hqdefault.jpg',
-          width: 480,
+          // Только 16:9-классы: `hqdefault` и `sddefault` — это 4:3-холсты с
+          // чёрными полосами, и в квадратной плитке полосы были видны.
+          url: 'https://i.ytimg.com/vi/${event.trackId}/hq720.jpg',
+          width: 1280,
         ),
       ],
     );
   }
 
-  /// Запасные обложки истории: если `hqdefault` не отдался, пробуем меньший
-  /// класс. Адрес строится по `trackId` — других данных в журнале нет.
+  /// Запасные обложки истории: если `hq720` не отдался, пробуем тот же 16:9
+  /// класс покрупнее и самый маленький 16:9. Адрес строится по `trackId` —
+  /// других данных в журнале нет.
   static List<String> _trackFallbacks(String trackId) => <String>[
+    'https://i.ytimg.com/vi/$trackId/maxresdefault.jpg',
     'https://i.ytimg.com/vi/$trackId/mqdefault.jpg',
   ];
 

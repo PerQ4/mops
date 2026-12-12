@@ -43,11 +43,15 @@ const int kArtworkCard = 256;
 const int kArtworkRow = 256;
 
 /// Классы превью на `i.ytimg.com` и их ширина.
+///
+/// Только 16:9: `default` (120×90), `hqdefault` (480×360) и `sddefault`
+/// (640×480) — это 4:3-холсты с чёрными полосами сверху и снизу, вписанные в
+/// них кадры 16:9. В наших плитках и карточках обложка обрезается под квадрат,
+/// и полосы становились видны прямо в интерфейсе. `mqdefault` и `hq720` —
+/// честные 16:9 без полос.
 const List<(String, int)> _ytimgClasses = <(String, int)>[
-  ('default', 120),
   ('mqdefault', 320),
-  ('hqdefault', 480),
-  ('sddefault', 640),
+  ('hq720', 1280),
   ('maxresdefault', 1280),
 ];
 
@@ -63,7 +67,7 @@ bool _isYtimg(String url) => url.contains('ytimg.com/vi/');
 
 String _swapYtimgClass(String url, String name) {
   return url.replaceFirstMapped(
-    RegExp(r'/(default|mqdefault|hqdefault|sddefault|maxresdefault)(\.\w+)$'),
+    RegExp(r'/(default|mqdefault|hqdefault|sddefault|maxresdefault|hq720)(\.\w+)$'),
     (Match match) => '/$name${match.group(2)}',
   );
 }
@@ -71,7 +75,7 @@ String _swapYtimgClass(String url, String name) {
 /// Имя класса превью в адресе `i.ytimg.com`, иначе пустая строка.
 String _ytimgClassIn(String url) {
   final RegExpMatch? match = RegExp(
-    r'/(default|mqdefault|hqdefault|sddefault|maxresdefault)\.\w+$',
+    r'/(default|mqdefault|hqdefault|sddefault|maxresdefault|hq720)\.\w+$',
   ).firstMatch(url);
   return match?.group(1) ?? '';
 }

@@ -160,6 +160,12 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                                         'stage-lyrics-${track.id}',
                                                       ),
                                                       videoId: track.id,
+                                                      // Текст стоит на месте
+                                                      // очереди: колонка и так
+                                                      // узкая, и отступ сдвигал
+                                                      // строки вправо относительно
+                                                      // обложки и подписи слева.
+                                                      edgePadding: 0,
                                                     )
                                                   : const QueueList(
                                                       showHeader: false,
