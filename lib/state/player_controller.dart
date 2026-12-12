@@ -106,7 +106,7 @@ class PlayerUiState {
   final String? error;
   final bool autoPlayRadio;
 
-  /// Идёт загрузка потока на диск (режим обхода блокировок).
+  /// Идёт загрузка трека на диск.
   final bool downloading;
 
   /// Прогресс загрузки от 0 до 1.
@@ -1096,16 +1096,49 @@ class PlayerController extends Notifier<PlayerUiState> {
       return;
     }
 
-    _sleepDeadline = DateTime.now().add(Duration(minutes: minutes));
-    state = state.copyWith(sleepTimer: minutes);
-    // Подпись обновляем раз в минуту, а звук гасит отдельный одноразовый
-    // таймер: периодический тик может прийти за миллисекунду до дедлайна, и
-    // тогда пауза сдвинулась бы на целую минуту вперёд.
+    _armSleepTimer(DateTime.now().add(Duration(minutes: minutes)));
+  }
+
+  /// Взводит отсчёт до [deadline] и обновляет остаток в состоянии.
+  ///
+  /// Подпись обновляем раз в минуту, а звук гасит отдельный одноразовый
+  /// таймер: периодический тик может прийти за миллисекунду до дедлайна, и
+  /// тогда пауза сдвинулась бы на целую минуту вперёд.
+  void _armSleepTimer(DateTime deadline) {
+    final Duration total = deadline.difference(DateTime.now());
+    _sleepDeadline = deadline;
+    state = state.copyWith(
+      sleepTimer: (total.inSeconds / 60).ceil().clamp(1, 24 * 60),
+    );
     _sleepTimer = Timer.periodic(
       const Duration(minutes: 1),
       (Timer _) => _tickSleepTimer(),
     );
-    _sleepStop = Timer(Duration(minutes: minutes), _stopForSleep);
+    _sleepStop = Timer(total, _stopForSleep);
+  }
+
+  /// Остаток до остановки по таймеру сна.
+  ///
+  /// `null` — отсчёт не идёт: таймер выключен или сработает по концу трека.
+  /// В отличие от [PlayerUiState.sleepTimer] остаток точен до секунды — лист
+  /// таймера показывает часы, а не округлённые минуты.
+  Duration? get sleepTimerRemaining {
+    final DateTime? deadline = _sleepDeadline;
+    if (deadline == null) return null;
+    final Duration rest = deadline.difference(DateTime.now());
+    return rest.isNegative ? Duration.zero : rest;
+  }
+
+  /// Продлевает идущий отсчёт на [extra].
+  ///
+  /// Дедлайн сдвигается от прежнего, а не от «сейчас»: пока лист открыт,
+  /// секунды продолжают идти, и отсчёт от текущего момента добавил бы их
+  /// сверху. Без активного отсчёта ничего не делает.
+  void extendSleepTimer([Duration extra = const Duration(minutes: 5)]) {
+    final DateTime? deadline = _sleepDeadline;
+    if (deadline == null) return;
+    _cancelSleepTimer();
+    _armSleepTimer(deadline.add(extra));
   }
 
   /// Снимает таймер сна — и отсчёт, и состояние.

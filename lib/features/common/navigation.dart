@@ -12,7 +12,6 @@ import '../settings/about_screen.dart';
 import '../settings/account_screen.dart';
 import '../settings/backup_screen.dart';
 import '../settings/spotify_import_screen.dart';
-import '../settings/bypass_screen.dart';
 import '../settings/settings_screen.dart';
 import '../settings/storage_screen.dart';
 import '../shell/content_navigator.dart';
@@ -145,9 +144,6 @@ abstract final class AppRoutes {
   /// Перенос библиотеки из Spotify.
   static Future<void> spotifyImport(BuildContext context) =>
       _push<void>(context, const SpotifyImportScreen());
-
-  static Future<void> bypass(BuildContext context) =>
-      _push<void>(context, const BypassScreen());
 
   /// Резервная копия настроек: сохранить в файл или загрузить из файла.
   static Future<void> backup(BuildContext context) =>

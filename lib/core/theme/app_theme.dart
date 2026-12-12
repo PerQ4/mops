@@ -216,10 +216,13 @@ class AppTheme {
         crossAxisMargin: 2,
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: scheme.surfaceContainerHigh,
+        // Полупрозрачная поверхность: меню читается как стекло поверх
+        // контента (блюр системные меню Flutter не поддерживают).
+        color: scheme.surfaceContainerHigh.withValues(alpha: 0.92),
         surfaceTintColor: Colors.transparent,
+        elevation: 8,
         shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.all(Radius.circular(12)),
+          borderRadius: BorderRadius.all(Radius.circular(24)),
         ),
       ),
       appBarTheme: AppBarTheme(
@@ -234,9 +237,10 @@ class AppTheme {
         centerTitle: false,
         // Заголовок экрана в ArchiveTune — titleLarge, bold, цветом primary:
         // он читается как акцент, а не как обычный текст.
-        titleTextStyle: textTheme.titleLarge?.copyWith(
-          color: scheme.primary,
-          fontWeight: FontWeight.w700,
+        titleTextStyle: textTheme.headlineSmall?.copyWith(
+          color: scheme.onSurface,
+          fontWeight: FontWeight.w800,
+          letterSpacing: -0.6,
         ),
       ),
       navigationRailTheme: NavigationRailThemeData(
@@ -253,14 +257,17 @@ class AppTheme {
         backgroundColor: scheme.surfaceContainer,
         indicatorColor: scheme.secondaryContainer,
         elevation: 0,
-        height: 72,
+        height: 76,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
+        labelTextStyle: WidgetStatePropertyAll<TextStyle>(
+          textTheme.labelMedium!.copyWith(fontWeight: FontWeight.w700),
+        ),
       ),
       cardTheme: CardThemeData(
         color: scheme.surfaceContainerLow,
         elevation: 0,
         margin: EdgeInsets.zero,
-        shape: RoundedRectangleBorder(borderRadius: _radius(16)),
+        shape: RoundedRectangleBorder(borderRadius: _radius(28)),
         clipBehavior: Clip.antiAlias,
       ),
       listTileTheme: ListTileThemeData(
@@ -269,15 +276,17 @@ class AppTheme {
       ),
       filledButtonTheme: FilledButtonThemeData(
         style: FilledButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: _radius(20)),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          shape: RoundedRectangleBorder(borderRadius: _radius(24)),
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
           textStyle: textTheme.labelLarge,
         ),
       ),
       outlinedButtonTheme: OutlinedButtonThemeData(
         style: OutlinedButton.styleFrom(
-          shape: RoundedRectangleBorder(borderRadius: _radius(20)),
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+          shape: RoundedRectangleBorder(borderRadius: _radius(24)),
+          minimumSize: const Size(0, 48),
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
         ),
       ),
       textButtonTheme: TextButtonThemeData(
@@ -329,14 +338,16 @@ class AppTheme {
         thickness: 1,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: scheme.surfaceContainerHigh,
-        shape: RoundedRectangleBorder(borderRadius: _radius(24)),
+        // Полупрозрачность вместо сплошной заливки — «стеклянный» диалог;
+        // радиус и остальные параметры прежние.
+        backgroundColor: scheme.surfaceContainerHigh.withValues(alpha: 0.92),
+        shape: RoundedRectangleBorder(borderRadius: _radius(32)),
       ),
       bottomSheetTheme: BottomSheetThemeData(
         backgroundColor: scheme.surfaceContainerLow,
         surfaceTintColor: scheme.surfaceTint,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          borderRadius: BorderRadius.vertical(top: Radius.circular(32)),
         ),
         showDragHandle: true,
         clipBehavior: Clip.antiAlias,
@@ -347,7 +358,7 @@ class AppTheme {
         contentTextStyle: textTheme.bodyMedium?.copyWith(
           color: scheme.onInverseSurface,
         ),
-        shape: RoundedRectangleBorder(borderRadius: _radius(12)),
+        shape: RoundedRectangleBorder(borderRadius: _radius(16)),
       ),
       tooltipTheme: TooltipThemeData(
         decoration: BoxDecoration(
@@ -406,6 +417,47 @@ class AppTheme {
           }
           return scheme.surfaceContainerHighest;
         }),
+      ),
+      // Архивный приём ArchiveTune 16: страницы не «съезжают» сбоку, а
+      // мягко проявляются вперёд (M3 expressive).
+      pageTransitionsTheme: const PageTransitionsTheme(
+        builders: <TargetPlatform, PageTransitionsBuilder>{
+          TargetPlatform.android: FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(),
+          TargetPlatform.macOS: FadeForwardsPageTransitionsBuilder(),
+        },
+      ),
+      menuTheme: MenuThemeData(
+        style: MenuStyle(
+          // То же стекло, что у `popupMenuTheme`.
+          backgroundColor: WidgetStatePropertyAll<Color>(
+            scheme.surfaceContainerHigh.withValues(alpha: 0.92),
+          ),
+          elevation: const WidgetStatePropertyAll<double>(8),
+          shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(borderRadius: _radius(24)),
+          ),
+        ),
+      ),
+      segmentedButtonTheme: SegmentedButtonThemeData(
+        style: ButtonStyle(
+          shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(borderRadius: _radius(20)),
+          ),
+          textStyle: WidgetStatePropertyAll<TextStyle>(
+            textTheme.labelLarge!.copyWith(fontWeight: FontWeight.w700),
+          ),
+        ),
+      ),
+      dropdownMenuTheme: DropdownMenuThemeData(
+        menuStyle: MenuStyle(
+          backgroundColor:
+              WidgetStatePropertyAll<Color>(scheme.surfaceContainerHigh),
+          shape: WidgetStatePropertyAll<OutlinedBorder>(
+            RoundedRectangleBorder(borderRadius: _radius(24)),
+          ),
+        ),
       ),
       extensions: <ThemeExtension<dynamic>>[
         ExpressiveShape(superellipse: expressive),

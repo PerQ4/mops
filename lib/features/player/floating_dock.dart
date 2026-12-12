@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
@@ -608,7 +609,7 @@ class _PlayerIslandState extends ConsumerState<_PlayerIsland>
                     ),
                     child: Row(
                       children: <Widget>[
-                        _ArtworkWithProgress(track: track),
+                        _ArtworkWithProgress(track: track, playing: isPlaying),
                         const SizedBox(width: AppLayout.playerItemGap),
                         Expanded(
                           child: _IslandTitles(
@@ -739,10 +740,47 @@ class _PlayerIslandState extends ConsumerState<_PlayerIsland>
 }
 
 /// Обложка с волнистым кольцом прогресса — вместо отдельной полосы перемотки.
-class _ArtworkWithProgress extends StatelessWidget {
-  const _ArtworkWithProgress({required this.track});
+class _ArtworkWithProgress extends StatefulWidget {
+  const _ArtworkWithProgress({required this.track, required this.playing});
 
   final Track track;
+
+  /// Играет ли трек: обложка крутится как винил и «дышит».
+  final bool playing;
+
+  @override
+  State<_ArtworkWithProgress> createState() => _ArtworkWithProgressState();
+}
+
+class _ArtworkWithProgressState extends State<_ArtworkWithProgress>
+    with SingleTickerProviderStateMixin {
+  /// Один оборот за 18 секунд — медленно, чтобы не мельтешило.
+  late final AnimationController _spin = AnimationController(
+    vsync: this,
+    duration: const Duration(seconds: 18),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.playing) _spin.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ArtworkWithProgress oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.playing) {
+      if (!_spin.isAnimating) _spin.repeat();
+    } else if (_spin.isAnimating) {
+      _spin.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _spin.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -750,7 +788,7 @@ class _ArtworkWithProgress extends StatelessWidget {
     // Толщину и волну кольцо берёт из стороны обложки само: островок задаёт
     // пропорции, а панель с крупной обложкой масштабирует их.
     final double extent = ArtworkProgressRing.extent(side);
-    final List<String> variants = track.artworkFallbacks(
+    final List<String> variants = widget.track.artworkFallbacks(
       (side * MediaQuery.devicePixelRatioOf(context)).round(),
     );
 
@@ -765,19 +803,36 @@ class _ArtworkWithProgress extends StatelessWidget {
           ArtworkProgressRing(
             side: side,
             shape: BorderRadius.circular(side / 2),
+            alive: widget.playing,
           ),
-          SizedBox(
-            width: side,
-            height: side,
-            // Размер задаёт `SizedBox`, а не сам `Artwork`: тогда перелёт
-            // `Hero` растягивает картинку по промежуточному прямоугольнику,
-            // а не тащит её фиксированной.
-            child: Artwork(
-              url: variants.isEmpty ? null : variants.first,
-              fallbacks:
-                  variants.length > 1 ? variants.sublist(1) : const <String>[],
-              heroTag: kPlayerArtworkHeroTag,
-              radius: BorderRadius.circular(side / 2),
+          AnimatedBuilder(
+            animation: _spin,
+            // Винил ArchiveTune 16: обложка медленно вращается, пока играет,
+            // и едва заметно «дышит» — пауза замирает на текущем угле.
+            builder: (BuildContext context, Widget? child) {
+              final double t = _spin.value;
+              final bool breathe =
+                  widget.playing && !MediaQuery.disableAnimationsOf(context);
+              final double scale =
+                  breathe ? 1 + 0.02 * math.sin(t * math.pi * 4) : 1.0;
+              return Transform.rotate(
+                angle: t * math.pi * 2,
+                child: Transform.scale(scale: scale, child: child),
+              );
+            },
+            child: SizedBox(
+              width: side,
+              height: side,
+              // Размер задаёт `SizedBox`, а не сам `Artwork`: тогда перелёт
+              // `Hero` растягивает картинку по промежуточному прямоугольнику,
+              // а не тащит её фиксированной.
+              child: Artwork(
+                url: variants.isEmpty ? null : variants.first,
+                fallbacks:
+                    variants.length > 1 ? variants.sublist(1) : const <String>[],
+                heroTag: kPlayerArtworkHeroTag,
+                radius: BorderRadius.circular(side / 2),
+              ),
             ),
           ),
         ],
@@ -998,15 +1053,25 @@ class _IslandActions extends ConsumerWidget {
           onPressed: () => panel.toggle(PlayerPanelMode.queue),
         ),
         // Разворачивает островок в панель справа (свернуть её можно уже из
-        // самой панели). Кнопка — только на широком экране.
-        if (wide && panelEnabled)
+        // самой панели). Кнопка видна всегда на широком экране: раньше она
+        // существовала только при включённой настройке «Плеер справа», и
+        // выключенный переключатель прятал саму возможность открыть панель —
+        // со стороны это выглядело так, будто панель исчезла из приложения.
+        if (wide)
           _IslandButton(
-            tooltip: 'Открыть панель плеера',
+            tooltip: panelEnabled
+                ? 'Открыть панель плеера'
+                : 'Открыть панель плеера (включит «Плеер справа»)',
             icon: Icons.vertical_split,
             onPressed: () {
               // Разворачиваем плеер в панель — всплывающий ящик закрываем,
               // иначе очередь висела бы и над островком, и в панели.
               panel.close();
+              if (!panelEnabled) {
+                ref
+                    .read(settingsControllerProvider.notifier)
+                    .setPlayerPanelEnabled(true);
+              }
               ref.read(playerRightPanelProvider.notifier).toggle();
             },
           ),

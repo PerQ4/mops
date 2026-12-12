@@ -10,7 +10,7 @@
 Не прочитано целиком (выводы ограничены тем, что попало в поиск по коду):
 `lyrics_view.dart`, `lyrics_actions.dart`, `queue_list.dart`, `album_screen.dart`,
 `artist_screen.dart`, `playlist_screen.dart` (после строки 140), `clip_screen.dart`,
-`account_screen.dart`, `bypass_screen.dart`, `storage_screen.dart`,
+`account_screen.dart`, `storage_screen.dart`,
 `backup_screen.dart`, `ui_scale.dart`, `main.dart`.
 
 ## Что проверено ведущим и подтвердилось
@@ -152,7 +152,7 @@
   (`home_screen.dart` 162, 179), `M3EShapeContainer` в одном месте.
 - Индикатор загрузки: обычный `CircularProgressIndicator` в 15+ местах
   (`sidebar.dart` 1001, 1741; `account_screen.dart` 256, 475, 579, 663;
-  `bypass_screen.dart` 148, 301; `lyrics_actions.dart` 537, 955, 998, 1047,
+  `lyrics_actions.dart` 537, 955, 998, 1047,
   1274; `playlist_edit.dart` 81; `now_playing_screen.dart` 875;
   `lyrics_view.dart` 363, 412; и другие). `M3ELoadingIndicator` один раз.
 - Чипы: четыре реализации. Кастомная капсула `_FilterCapsule`

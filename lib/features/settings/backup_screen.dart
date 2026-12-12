@@ -28,7 +28,7 @@ final Set<String> _knownSettingsKeys = AppSettings().toJson().keys.toSet();
 ///
 /// Экран переносит настройки между компьютерами и позволяет откатиться после
 /// неудачного эксперимента. Копируется именно `AppSettings` — тема, порядок
-/// источников текста, обход блокировок и всё остальное; дисковый кэш текстов
+/// источников текста, интеграции и всё остальное; дисковый кэш текстов
 /// сюда намеренно не входит (см. отчёт).
 class BackupScreen extends ConsumerStatefulWidget {
   const BackupScreen({super.key});
@@ -110,7 +110,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Включать ключи и пароли'),
             subtitle: const Text(
-              'Ключ Musixmatch, секрет OAuth и пароль прокси. Без этого они '
+              'Ключ Musixmatch и секрет OAuth. Без этого они '
               'в копию не попадут, и после загрузки их придётся задать заново',
             ),
             value: _includeSecrets,
@@ -354,8 +354,6 @@ Map<String, dynamic> _buildPayload(
   if (!includeSecrets) {
     json.remove('oauthClientSecret');
     json.remove('musixmatchApiKey');
-    final dynamic bypass = json['bypass'];
-    if (bypass is Map<String, dynamic>) bypass.remove('proxyPassword');
   }
   return <String, dynamic>{
     'app': _backupApp,

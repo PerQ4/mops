@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/layout.dart';
+import '../../core/theme/material_shapes.dart';
 import '../../data/models/models.dart';
 import '../../data/sources/catalog_source.dart';
 import '../../state/auth_controller.dart';
@@ -122,7 +123,15 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
           ),
         ),
       ),
-      body: _query.isEmpty
+      body: Stack(
+        children: <Widget>[
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ReelTonalBackdrop(height: 320),
+          ),
+      _query.isEmpty
           ? _Suggestions(onPick: _pickSuggestion)
           : Column(
               children: <Widget>[
@@ -134,6 +143,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 Expanded(child: _body()),
               ],
             ),
+        ],
+      ),
     );
   }
 
@@ -188,7 +199,7 @@ class _Suggestions extends ConsumerWidget {
     final bool signedIn = ref.watch(
       authControllerProvider.select((AuthState s) => s.isSignedIn),
     );
-    final AsyncValue<List<Artist>> artists = ref.watch(libraryArtistsProvider);
+    final AsyncValue<List<Artist>> artists = ref.watch(libraryArtistsAllProvider);
     final AsyncValue<List<Track>> songs = ref.watch(likedSongsProvider);
 
     final List<Artist> artistList = artists.value ?? const <Artist>[];

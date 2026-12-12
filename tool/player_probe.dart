@@ -8,8 +8,6 @@
 import 'dart:io';
 
 import 'package:mops/core/innertube/innertube_client.dart';
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
 
 /// Профиль клиента YouTube.
 class ClientProfile {
@@ -112,7 +110,6 @@ final List<ClientProfile> profiles = <ClientProfile>[
 
 Future<void> main(List<String> args) async {
   final String videoId = args.isNotEmpty ? args.first : '9RfVp-GhKfs';
-  await BypassManager.instance.apply(const AntiDpiConfig());
   final InnerTubeClient client = InnerTubeClient(locale: 'en', region: 'US');
 
   for (final ClientProfile profile in profiles) {
@@ -198,7 +195,6 @@ Future<void> main(List<String> args) async {
   }
 
   client.dispose();
-  await BypassManager.instance.dispose();
   exit(0);
 }
 

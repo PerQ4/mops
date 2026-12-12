@@ -12,8 +12,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:mops/core/innertube/innertube_client.dart';
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
 import 'package:mops/data/models/models.dart';
 import 'package:mops/data/sources/browse_parser.dart';
 import 'package:mops/data/sources/catalog_source.dart';
@@ -24,7 +22,6 @@ const String _sessionPath =
     '/home/perqa/.local/share/com.mops.mops/session.json';
 
 Future<void> main() async {
-  await BypassManager.instance.apply(const AntiDpiConfig());
 
   final String cookieString = (jsonDecode(
     File(_sessionPath).readAsStringSync(),
@@ -167,7 +164,6 @@ Future<void> main() async {
     exitCode = 1;
   } finally {
     client.dispose();
-    await BypassManager.instance.dispose();
   }
   exit(exitCode);
 }

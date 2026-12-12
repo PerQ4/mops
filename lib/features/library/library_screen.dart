@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/layout.dart';
+import '../../core/theme/material_shapes.dart';
 import '../../data/local/playlist_tags.dart';
 import '../../data/models/models.dart';
 import '../../data/sources/library_source.dart';
@@ -67,7 +68,15 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
           const SizedBox(width: 4),
         ],
       ),
-      body: auth.isSignedIn ||
+      body: Stack(
+        children: <Widget>[
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ReelTonalBackdrop(height: 320),
+          ),
+      auth.isSignedIn ||
               _filter == LibraryFilter.localFiles ||
               // Обзор подкастов в YouTube Music публичный: гость тоже может
               // открыть шоу и послушать выпуск. Подписки появятся после входа.
@@ -95,6 +104,8 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                 Expanded(child: _SignInPrompt()),
               ],
             ),
+        ],
+      ),
     );
   }
 
@@ -255,7 +266,7 @@ class _LibraryOverview extends ConsumerWidget {
     final AsyncValue<LibraryPlaylists> playlists = ref.watch(
       likedPlaylistsProvider,
     );
-    final AsyncValue<List<Artist>> artists = ref.watch(libraryArtistsProvider);
+    final AsyncValue<List<Artist>> artists = ref.watch(libraryArtistsAllProvider);
     final AsyncValue<List<Artist>> subs = ref.watch(subscriptionsProvider);
     final AsyncValue<List<Track>> songs = ref.watch(likedSongsProvider);
 
@@ -300,7 +311,7 @@ class _LibraryOverview extends ConsumerWidget {
         message: describeError(error),
         onRetry: () {
           ref.invalidate(likedPlaylistsProvider);
-          ref.invalidate(libraryArtistsProvider);
+          ref.invalidate(libraryArtistsAllProvider);
           ref.invalidate(subscriptionsProvider);
           ref.invalidate(likedSongsProvider);
         },
@@ -707,7 +718,7 @@ class _ArtistsGrid extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AsyncValue<List<Artist>> artists = ref.watch(libraryArtistsProvider);
+    final AsyncValue<List<Artist>> artists = ref.watch(libraryArtistsAllProvider);
 
     return artists.when(
       data: (List<Artist> data) => _TileGrid(
@@ -718,7 +729,14 @@ class _ArtistsGrid extends ConsumerWidget {
       loading: () => const _LibraryGridSkeleton(),
       error: (Object error, StackTrace _) => ErrorState(
         message: describeError(error),
-        onRetry: () => ref.invalidate(libraryArtistsProvider),
+        // Повтор должен перечитать оба источника: подписки и исполнителей из
+        // любимых треков. Инвалидации одного объединённого провайдера мало —
+        // он пересоберётся из уже закэшированных значений.
+        onRetry: () {
+          ref.invalidate(subscriptionsProvider);
+          ref.invalidate(libraryArtistsProvider);
+          ref.invalidate(libraryArtistsAllProvider);
+        },
       ),
     );
   }

@@ -6,17 +6,11 @@
 // кодом (RangeDownloader). Если файл скачался — звук заработает.
 import 'dart:io';
 
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
-import 'package:mops/core/net/fronting.dart';
 import 'package:mops/data/sources/range_downloader.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 Future<void> main(List<String> args) async {
   final String videoId = args.isNotEmpty ? args.first : '9RfVp-GhKfs';
-
-  await BypassManager.instance.apply(const AntiDpiConfig());
-  stdout.writeln('обход включён: ${BypassManager.instance.isActive}');
 
   final YoutubeExplode yt = YoutubeExplode();
   late final Uri url;
@@ -38,12 +32,9 @@ Future<void> main(List<String> args) async {
     stdout.writeln('нашлась дорожка: $bitrateKbps kbps '
         '${audio.first.audioCodec}');
     stdout.writeln('медиахост: ${url.host}');
-    stdout.writeln('подмена применяется к нему: '
-        '${const FrontingConfig().shouldFront(url.host)}');
   } on Object catch (error) {
     stdout.writeln('не удалось получить ссылку: $error');
     yt.close();
-    await BypassManager.instance.dispose();
     exitCode = 1;
     return;
   }
@@ -85,8 +76,6 @@ Future<void> main(List<String> args) async {
   } on Object catch (error) {
     stdout.writeln('\n✗ ${error.toString().split('\n').first}');
     exitCode = 1;
-  } finally {
-    await BypassManager.instance.dispose();
   }
 
   exit(exitCode);

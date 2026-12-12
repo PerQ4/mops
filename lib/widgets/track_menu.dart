@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/theme/layout.dart';
 import '../core/theme/motion.dart';
+import '../core/utils/format.dart';
 import '../data/local/blocked_artists.dart';
 import '../data/models/models.dart';
 import '../features/common/navigation.dart';
@@ -17,8 +18,8 @@ import '../state/auth_controller.dart';
 import '../state/library_providers.dart';
 import '../state/player_controller.dart';
 import '../state/providers.dart';
-import 'artwork.dart';
 import 'async_views.dart';
+import 'menu_hero.dart';
 
 /// Действия контекстного меню трека.
 ///
@@ -779,6 +780,11 @@ class _TrackMenuSheet extends ConsumerWidget {
     final int sleepTimer = ref.watch(
       playerControllerProvider.select((PlayerUiState s) => s.sleepTimer),
     );
+    // Играет ли трек прямо сейчас — для иконки play/pause в шапке. Отдельный
+    // `select`: булево меняется редко, позиция — каждый тик.
+    final bool isPlaying = ref.watch(
+      playerControllerProvider.select((PlayerUiState s) => s.isPlaying),
+    );
 
     // Загрузка трека: пункт меню и прогресс берутся из одного контроллера,
     // поэтому скачивание, начатое на экране «Загрузки», видно и здесь.
@@ -812,13 +818,56 @@ class _TrackMenuSheet extends ConsumerWidget {
       sleepTimer: sleepTimer,
     );
 
+    // Мета-строка шапки: альбом и длительность, если они известны.
+    final String meta = <String>[
+      if (track.album != null && track.album!.name.isNotEmpty)
+        track.album!.name,
+      if (track.duration > Duration.zero) formatDuration(track.duration),
+    ].join(' · ');
+
+    // Обложка шапки: размер в физических пикселях, чтобы превью не мылилось.
+    final List<String> artwork = track.artworkFallbacks(
+      (MenuHero.artworkSize * MediaQuery.devicePixelRatioOf(context)).round(),
+    );
+
     return SafeArea(
       child: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: <Widget>[
-            _MenuHeader(track: track),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: MenuHero(
+                title: track.title,
+                subtitle: track.artistLine,
+                meta: meta,
+                imageUrl: artwork.isEmpty ? null : artwork.first,
+                imageFallbacks:
+                    artwork.length > 1 ? artwork.sublist(1) : const <String>[],
+                isPlaying: isPlaying,
+                // Надзаголовок честно говорит, играет трек сейчас или это
+                // просто запись из списка.
+                overline: state.isCurrent ? 'Сейчас играет' : 'Трек',
+                onPlayPause: () {
+                  final PlayerController player =
+                      ref.read(playerControllerProvider.notifier);
+                  if (state.isCurrent) {
+                    // Текущий трек: только пауза/продолжение, без перезапуска.
+                    unawaited(player.togglePlayPause());
+                  } else {
+                    // Чужой трек: запускаем его, очередью оставляем ту, из
+                    // которой открыли меню, — иначе контекст потерялся бы.
+                    unawaited(
+                      player.playTrack(
+                        track,
+                        context: state.inQueue ? queue : null,
+                      ),
+                    );
+                  }
+                },
+              ),
+            ),
             const Divider(height: 1),
             for (final _MenuEntry entry in menu.entries(state))
               _sheetEntry(context, entry),
@@ -920,63 +969,6 @@ RelativeRect _menuPosition(
     size.width - globalPosition.dx,
     size.height - globalPosition.dy,
   );
-}
-
-/// Шапка меню: обложка и подписи — чтобы было понятно, к какому треку меню.
-class _MenuHeader extends StatelessWidget {
-  const _MenuHeader({required this.track});
-
-  final Track track;
-
-  @override
-  Widget build(BuildContext context) {
-    final TextTheme text = Theme.of(context).textTheme;
-    final ColorScheme scheme = Theme.of(context).colorScheme;
-    const double size = AppLayout.trackArtwork;
-    final int physical = (size * MediaQuery.devicePixelRatioOf(context))
-        .round();
-    final List<String> variants = track.artworkFallbacks(physical);
-
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-      child: Row(
-        children: <Widget>[
-          Artwork(
-            url: variants.isEmpty ? null : variants.first,
-            fallbacks: variants.length > 1
-                ? variants.sublist(1)
-                : const <String>[],
-            size: size,
-            radius: BorderRadius.circular(AppLayout.trackArtworkRadius),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Text(
-                  track.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  track.artistLine,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: text.bodySmall?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
 /// Пункт меню: иконка и подпись. Оформление одно на все действия, чтобы

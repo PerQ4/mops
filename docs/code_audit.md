@@ -164,8 +164,8 @@
 может завершиться после выхода из аккаунта.
 
 **1.25. Секреты открытым текстом.** `integrations_settings.dart:78-79`, `:91-92`
-(oauth secret, musixmatch key), `anti_dpi.dart:136` (пароль прокси),
-`scrobbler.dart:271` (секрет Last.fm). Токены лишь base64.
+(oauth secret, musixmatch key), `scrobbler.dart:271` (секрет Last.fm). Токены
+лишь base64.
 
 **1.26. Загрузки запускаются параллельно вне очереди.** `providers.dart:986-988`
 обещает «по одному», но меню и экран зовут `download` напрямую

@@ -7,7 +7,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/auth/token_store.dart';
-import 'core/net/bypass.dart';
 import 'core/theme/ui_scaler.dart';
 import 'core/webview/webview_environment.dart';
 import 'data/local/app_settings.dart';
@@ -65,10 +64,6 @@ Future<void> main() async {
     'компенсация: ×${compensation.toStringAsFixed(3)}',
   );
 
-  // Обход блокировок провайдера (подмена хоста / прокси) нужно применить
-  // до первого сетевого запроса — до него приложение не дойдёт.
-  await BypassManager.instance.apply(settings.bypass);
-
   // Папка данных встроенного браузера (WebView2).
   //
   // Почему не по умолчанию: WebView2 кладёт свои данные рядом с exe, а
@@ -78,8 +73,7 @@ Future<void> main() async {
   // каждому WebView (см. `prepareWebViewEnvironment`).
   await prepareWebViewEnvironment(await appDataDirectory());
 
-  runApp(
-    ProviderScope(
+  runApp(    ProviderScope(
       // Тип списка выводится сам: `Override` — деталь реализации Riverpod.
       overrides: [
         sharedPreferencesProvider.overrideWithValue(prefs),

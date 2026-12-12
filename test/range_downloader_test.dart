@@ -235,7 +235,7 @@ void main() {
           'сообщение',
           allOf(
             contains('403'),
-            contains('прокси'),
+            contains('источник потока'),
           ),
         ),
       ),

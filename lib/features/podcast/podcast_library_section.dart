@@ -8,6 +8,7 @@ import '../../state/auth_controller.dart';
 import '../../widgets/app_progress.dart';
 import '../../widgets/async_views.dart';
 import '../../widgets/empty_state.dart';
+import '../../widgets/expressive_refresh.dart';
 import '../../widgets/horizontal_list.dart';
 import '../../widgets/media_card.dart';
 import 'podcast_models.dart';
@@ -60,7 +61,7 @@ class PodcastLibrarySection extends ConsumerWidget {
       builder: (BuildContext context, BoxConstraints constraints) {
         final _ShowGrid grid = _showGrid(constraints.maxWidth);
 
-        return RefreshIndicator(
+        return ExpressiveRefresh(
           onRefresh: () async {
             ref.invalidate(podcastSubscriptionsProvider);
             ref.invalidate(podcastSectionsProvider);

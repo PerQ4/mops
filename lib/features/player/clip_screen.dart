@@ -135,7 +135,7 @@ class _ClipScreenState extends ConsumerState<ClipScreen> {
     _openedTrackId = player.current?.id;
     _currentTrackId = player.current?.id;
     _playerPlaying = player.playback.isPlaying;
-    // `isLoading` включает и резолв ссылки, и загрузку в режиме обхода: трек
+    // `isLoading` включает и резолв ссылки, и скачивание трека: он
     // ещё не звучит, но уже «в пути» — считать его активным нужно, чтобы
     // вернуть воспроизведение при закрытии.
     _pausedByUs = player.playback.isPlaying || player.isLoading;

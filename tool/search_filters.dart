@@ -1,12 +1,9 @@
 import 'dart:io';
 import 'package:mops/core/innertube/innertube_client.dart';
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
 import 'package:mops/data/models/models.dart';
 import 'package:mops/data/sources/catalog_source.dart';
 
 void main() async {
-  await BypassManager.instance.apply(const AntiDpiConfig());
   final catalog = CatalogSource(InnerTubeClient(locale: 'ru', region: 'RU'));
   for (final f in SearchFilter.values) {
     try {
@@ -25,6 +22,5 @@ void main() async {
       stdout.writeln('${f.label.padRight(12)} ОШИБКА: $e');
     }
   }
-  await BypassManager.instance.dispose();
   exit(0);
 }

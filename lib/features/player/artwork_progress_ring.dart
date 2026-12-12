@@ -30,6 +30,7 @@ class ArtworkProgressRing extends ConsumerWidget {
     super.key,
     required this.side,
     required this.shape,
+    this.alive = false,
   });
 
   /// Сторона обложки, вокруг которой идёт кольцо.
@@ -37,6 +38,10 @@ class ArtworkProgressRing extends ConsumerWidget {
 
   /// Скругление обложки. Полностью круглое — кольцо выйдет кругом.
   final BorderRadius shape;
+
+  /// Живое кольцо: пока трек играет, волна слегка «дышит» — как в
+  /// ArchiveTune 16, где индикатор не замирает одним кадром.
+  final bool alive;
 
   /// Сторона обложки, на которой закреплены пропорции кольца, — островок.
   ///
@@ -160,6 +165,7 @@ class ArtworkProgressRing extends ConsumerWidget {
           // `colorScheme.outline` с альфой 0.18 — заметно, но не спорит с
           // заливкой `primary`.
           trackColor: scheme.outline.withValues(alpha: 0.18),
+          alive: alive,
         ),
       ),
     );
@@ -189,6 +195,7 @@ class _WavyRing extends StatefulWidget {
     required this.wavelength,
     required this.activeColor,
     required this.trackColor,
+    this.alive = false,
   });
 
   /// `null` — прогресс неизвестен, кольцо неопределённое.
@@ -202,6 +209,9 @@ class _WavyRing extends StatefulWidget {
   final double wavelength;
   final Color activeColor;
   final Color trackColor;
+
+  /// Пока играет — волна «дышит», даже когда прогресс определён.
+  final bool alive;
 
   @override
   State<_WavyRing> createState() => _WavyRingState();
@@ -219,15 +229,15 @@ class _WavyRingState extends State<_WavyRing>
   @override
   void initState() {
     super.initState();
-    if (widget.progress == null) _controller.repeat();
+    if (widget.progress == null || widget.alive) _controller.repeat();
   }
 
   @override
   void didUpdateWidget(_WavyRing oldWidget) {
     super.didUpdateWidget(oldWidget);
-    // Вращение нужно только неопределённому кольцу; переключаем на ходу,
-    // чтобы загрузка не оставляла за собой бегущие кадры.
-    if (widget.progress == null) {
+    // Вращение нужно неопределённому кольцу, а «дыхание» — играющему треку.
+    final bool needsSpin = widget.progress == null || widget.alive;
+    if (needsSpin) {
       if (!_controller.isAnimating) _controller.repeat();
     } else if (_controller.isAnimating) {
       _controller.stop();
@@ -259,6 +269,10 @@ class _WavyRingState extends State<_WavyRing>
               rotation: widget.progress == null
                   ? _controller.value * 2 * math.pi
                   : 0,
+              // «Дыхание» играющего кольца: ±18 % амплитуды волны.
+              pulse: widget.alive
+                  ? 0.18 * math.sin(_controller.value * 2 * math.pi)
+                  : 0,
             ),
           );
         },
@@ -277,6 +291,7 @@ class _WavyRingPainter extends CustomPainter {
     required this.amplitude,
     required this.wavelength,
     required this.rotation,
+    this.pulse = 0,
   });
 
   /// `null` — неопределённый прогресс.
@@ -292,6 +307,9 @@ class _WavyRingPainter extends CustomPainter {
 
   /// Поворот всего кольца — для неопределённого состояния.
   final double rotation;
+
+  /// Прибавка к амплитуде волны (дыхание играющего кольца).
+  final double pulse;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -433,7 +451,8 @@ class _WavyRingPainter extends CustomPainter {
       if (normal.dx * radial.dx + normal.dy * radial.dy < 0) {
         normal = -normal;
       }
-      final double wave = amplitude * math.sin(distance * waveK);
+      final double wave =
+        amplitude * (1 + pulse) * math.sin(distance * waveK);
       final Offset point = tangent.position + normal * wave;
       if (i == 0) {
         path.moveTo(point.dx, point.dy);
@@ -453,5 +472,6 @@ class _WavyRingPainter extends CustomPainter {
       old.trackColor != trackColor ||
       old.amplitude != amplitude ||
       old.wavelength != wavelength ||
-      old.rotation != rotation;
+      old.rotation != rotation ||
+      old.pulse != pulse;
 }

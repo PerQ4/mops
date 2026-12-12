@@ -7,8 +7,6 @@
 import 'dart:io';
 
 import 'package:mops/core/innertube/innertube_client.dart';
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
 
 const String _ua = 'com.google.android.apps.youtube.vr.oculus/1.65.10 '
     '(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
@@ -17,7 +15,6 @@ const int _chunk = 1024 * 1024;
 
 Future<void> main(List<String> args) async {
   final String videoId = args.isNotEmpty ? args.first : '9RfVp-GhKfs';
-  await BypassManager.instance.apply(const AntiDpiConfig());
   final InnerTubeClient client = InnerTubeClient(locale: 'en', region: 'US');
 
   final Map<String, dynamic> response = await client.post(
@@ -92,7 +89,6 @@ Future<void> main(List<String> args) async {
   }
 
   client.dispose();
-  await BypassManager.instance.dispose();
   exit(0);
 }
 

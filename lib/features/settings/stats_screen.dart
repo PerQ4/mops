@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -152,6 +154,8 @@ class _StatsScreenState extends ConsumerState<StatsScreen> {
                       color: scheme.secondary,
                     )
                   else ...<Widget>[
+                    _ActivityChart(events: events, period: _period),
+                    const SizedBox(height: 16),
                     if (summary.repeatTrack != null) ...<Widget>[
                       _Highlight(
                         icon: Icons.replay,
@@ -326,6 +330,342 @@ class _Metric extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Столбики активности в духе ArchiveTune.
+///
+/// Это только визуализация: точки считаются по уже зачтённым событиям,
+/// сама агрегация статистики не меняется.
+class _ActivityChart extends StatelessWidget {
+  const _ActivityChart({required this.events, required this.period});
+
+  final List<ListenEvent> events;
+  final _StatsPeriod period;
+
+  static const double _barHeight = 120;
+  static const double _labelGap = 6;
+  static const double _labelHeight = 14;
+  static const double _minBar = 6;
+  static const double _maxBar = 28;
+
+  static const List<String> _weekdays = <String>[
+    'пн',
+    'вт',
+    'ср',
+    'чт',
+    'пт',
+    'сб',
+    'вс',
+  ];
+  static const List<String> _months = <String>[
+    'янв',
+    'фев',
+    'мар',
+    'апр',
+    'май',
+    'июн',
+    'июл',
+    'авг',
+    'сен',
+    'окт',
+    'ноя',
+    'дек',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+    final ColorScheme scheme = theme.colorScheme;
+    final List<_ChartPoint> points = _points();
+    int maxPlays = 0;
+    for (final _ChartPoint point in points) {
+      if (point.plays > maxPlays) maxPlays = point.plays;
+    }
+    // Системное «уменьшить движение» отключает рост столбиков.
+    final bool animate = !MediaQuery.disableAnimationsOf(context);
+
+    return Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(Icons.bar_chart_rounded, size: 18, color: scheme.primary),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    period == _StatsPeriod.all
+                        ? 'Прослушивания по месяцам'
+                        : 'Прослушивания по дням',
+                    style: theme.textTheme.titleSmall,
+                  ),
+                ),
+                if (maxPlays > 0)
+                  Text(
+                    'макс. $maxPlays',
+                    style: theme.textTheme.labelSmall?.copyWith(
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            LayoutBuilder(
+              builder: (BuildContext context, BoxConstraints constraints) {
+                return TweenAnimationBuilder<double>(
+                  key: ValueKey<_StatsPeriod>(period),
+                  tween: Tween<double>(begin: animate ? 0 : 1, end: 1),
+                  duration: animate
+                      ? const Duration(milliseconds: 500)
+                      : Duration.zero,
+                  curve: Curves.easeOutCubic,
+                  builder: (
+                    BuildContext context,
+                    double progress,
+                    Widget? child,
+                  ) =>
+                      _bars(
+                    context,
+                    points,
+                    maxPlays,
+                    progress,
+                    constraints.maxWidth,
+                  ),
+                );
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Раскладка столбиков: ширина считается от доступного места.
+  Widget _bars(
+    BuildContext context,
+    List<_ChartPoint> points,
+    int maxPlays,
+    double progress,
+    double available,
+  ) {
+    if (points.isEmpty || available <= 0) return const SizedBox.shrink();
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    final TextTheme text = Theme.of(context).textTheme;
+    final int count = points.length;
+
+    // Зазор ужимается вместе со столбиками, чтобы точки не слипались.
+    final double gap = count > 20 ? 2 : (count > 10 ? 4 : 6);
+    final double rawWidth = (available - gap * (count - 1)) / count;
+    final double barWidth = rawWidth.clamp(_minBar, _maxBar).toDouble();
+    // Подписи прореживаем: не чаще, чем раз в 26 px.
+    final int labelStep = math.max(
+      1,
+      math.min(count, ((count * 26) / available).ceil()),
+    );
+    final double totalWidth = barWidth * count + gap * (count - 1);
+    final double chartBlock = _barHeight + _labelGap + _labelHeight;
+
+    final LinearGradient fill = LinearGradient(
+      begin: Alignment.bottomCenter,
+      end: Alignment.topCenter,
+      colors: <Color>[
+        scheme.primary.withValues(alpha: 0.85),
+        scheme.tertiary.withValues(alpha: 0.85),
+      ],
+    );
+    final Color track =
+        scheme.surfaceContainerHighest.withValues(alpha: 0.5);
+
+    final Widget content = SizedBox(
+      width: totalWidth,
+      height: chartBlock,
+      child: Stack(
+        children: <Widget>[
+          // Базовая линия под столбиками.
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: _labelGap + _labelHeight,
+            child: Container(height: 1, color: scheme.outlineVariant),
+          ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              for (int i = 0; i < count; i++) ...<Widget>[
+                if (i > 0) SizedBox(width: gap),
+                _bar(
+                  point: points[i],
+                  barWidth: barWidth,
+                  maxPlays: maxPlays,
+                  progress: progress,
+                  fill: fill,
+                  track: track,
+                  label: i % labelStep == 0 ? points[i].label : null,
+                  text: text,
+                  scheme: scheme,
+                ),
+              ],
+            ],
+          ),
+        ],
+      ),
+    );
+
+    // Узкое окно: ниже минимума столбики не сжимаем — прокручиваем.
+    if (totalWidth > available + 0.5) {
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: content,
+      );
+    }
+    return Center(child: content);
+  }
+
+  /// Один столбик: дорожка во всю высоту и растущая заливка.
+  Widget _bar({
+    required _ChartPoint point,
+    required double barWidth,
+    required int maxPlays,
+    required double progress,
+    required LinearGradient fill,
+    required Color track,
+    required String? label,
+    required TextTheme text,
+    required ColorScheme scheme,
+  }) {
+    final double target = point.plays == 0 || maxPlays == 0
+        ? 0
+        : (_barHeight * point.plays / maxPlays)
+            .clamp(barWidth, _barHeight)
+            .toDouble();
+    final double height = target * progress;
+
+    return SizedBox(
+      width: barWidth,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          SizedBox(
+            height: _barHeight,
+            child: Stack(
+              alignment: Alignment.bottomCenter,
+              children: <Widget>[
+                // Фон-дорожка: видно и там, где прослушиваний нет.
+                Positioned.fill(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: track,
+                      borderRadius: BorderRadius.circular(barWidth / 2),
+                    ),
+                  ),
+                ),
+                if (height > 0)
+                  Container(
+                    width: barWidth,
+                    height: height,
+                    decoration: BoxDecoration(
+                      gradient: fill,
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(barWidth / 2),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: _labelGap),
+          SizedBox(
+            height: _labelHeight,
+            child: label == null
+                ? null
+                : Center(
+                    child: OverflowBox(
+                      maxWidth: 44,
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        softWrap: false,
+                        style: text.labelSmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ),
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Точки графика: дни для 7/30 дней и месяцы для «всего времени».
+  List<_ChartPoint> _points() {
+    final DateTime now = DateTime.now();
+    final List<_ChartPoint> points = <_ChartPoint>[];
+    final int? days = period.days;
+
+    if (days != null) {
+      final DateTime today = DateTime(now.year, now.month, now.day);
+      final DateTime first = today.subtract(Duration(days: days - 1));
+      final List<int> counts = List<int>.filled(days, 0);
+      for (final ListenEvent event in events) {
+        if (event.at.isBefore(first)) continue;
+        final DateTime at = event.at;
+        final int index =
+            DateTime(at.year, at.month, at.day).difference(first).inDays;
+        if (index >= 0 && index < days) counts[index]++;
+      }
+      for (int i = 0; i < days; i++) {
+        final DateTime day = first.add(Duration(days: i));
+        points.add(
+          _ChartPoint(
+            label: period == _StatsPeriod.week
+                ? _weekdays[day.weekday - 1]
+                : '${day.day}',
+            plays: counts[i],
+          ),
+        );
+      }
+      return points;
+    }
+
+    // «Всё время» — по месяцам, не длиннее двух лет: столько журнал и хранит.
+    DateTime? earliest;
+    for (final ListenEvent event in events) {
+      if (earliest == null || event.at.isBefore(earliest)) earliest = event.at;
+    }
+    final int last = now.year * 12 + now.month;
+    int firstMonth = earliest == null
+        ? last
+        : earliest.year * 12 + earliest.month;
+    if (last - firstMonth + 1 > 24) firstMonth = last - 23;
+    final int months = last - firstMonth + 1;
+    final List<int> counts = List<int>.filled(months, 0);
+    for (final ListenEvent event in events) {
+      final int index = event.at.year * 12 + event.at.month - firstMonth;
+      if (index >= 0 && index < months) counts[index]++;
+    }
+    for (int i = 0; i < months; i++) {
+      points.add(
+        _ChartPoint(
+          label: _months[(firstMonth + i - 1) % 12],
+          plays: counts[i],
+        ),
+      );
+    }
+    return points;
+  }
+}
+
+/// Точка графика: подпись под столбиком и число прослушиваний.
+@immutable
+class _ChartPoint {
+  const _ChartPoint({required this.label, required this.plays});
+
+  final String label;
+  final int plays;
 }
 
 /// Топ одного вида: исполнители, альбомы или треки.

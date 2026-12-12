@@ -60,7 +60,6 @@
 | Перенос плейлистов из Spotify | `lib/data/sources/spotify_client.dart`, `spotify_importer.dart`, `lib/features/settings/spotify_import_screen.dart` | ✅ |
 | Тексты: 9 источников, параллельный поиск, приоритет по типу синхронизации, дисковый кэш, оффсет, ручной поиск и правка, романизация, поиск по тексту | `lib/state/catalog_providers.dart`, `lib/features/player/lyrics_view.dart`, `lyrics_actions.dart`, `lib/data/sources/*lyrics*`, `lib/data/local/lyrics_cache.dart` | ✅ |
 | Discord Rich Presence (свой IPC, без нативных зависимостей) | `lib/core/discord/**` | ✅ |
-| Обход блокировок: подмена хоста, прокси, дробление TLS, авто-проверка | `lib/core/net/**`, `lib/features/settings/bypass_screen.dart` | ✅ |
 | Своя безрамочная шапка окна (Windows) | `lib/features/shell/window_title_bar.dart`, `windows/runner/**` | ✅ |
 | Тема M3 Expressive, палитры, seed-цвета, палитра из обложки, чистый чёрный | `lib/core/theme/**`, `lib/state/theme_providers.dart` | ✅ |
 | Масштаб интерфейса (авто по системе / вручную) | `lib/core/theme/ui_scaler.dart`, `lib/state/ui_scale.dart` | ✅ |
@@ -91,7 +90,6 @@
 | Восстановление очереди и позиции между запусками (снимок в `shared_preferences`) | `lib/data/local/queue_snapshot.dart`, `lib/state/player_controller.dart` | ✅ |
 | Поделиться текстом картинкой (1080×1080 PNG с обложкой) | `lib/features/player/lyrics_share_image.dart`, `lib/features/player/lyrics_actions.dart` | ✅ |
 | Теги плейлистов: локальные метки и фильтр в библиотеке | `lib/data/local/playlist_tags.dart`, `lib/features/library/library_screen.dart` | ✅ |
-| Диагностика соединения по шагам на экране обхода | `lib/core/net/diagnostics.dart`, `lib/features/settings/bypass_screen.dart` | ✅ |
 | Темп и питч: диалог, кнопка в транспорте, питч через `scaletempo` | `lib/features/player/player_controls.dart`, `lib/core/audio/{audio_engine,media_kit_engine}.dart` | ✅ |
 | Фильтры содержимого: скрыть explicit и видео, длина топа; признак видео разбирается из `musicVideoType` | `lib/data/local/app_settings.dart` (`TopSize`), `lib/data/sources/{catalog_source,browse_parser}.dart` | ✅ |
 
@@ -99,7 +97,6 @@
 
 | Возможность | Почему это наше, а не перенос |
 |---|---|
-| Обход блокировок (подмена хоста + авто-поиск локального прокси + дробление TLS) | В ArchiveTune только базовый прокси (`utils/ProxyUtils.kt`); механизм SNI/DNS-обхода у нас развит сильнее |
 | Своя шапка окна и масштаб интерфейса | Десктоп-специфика; в Android-приложении не нужны |
 | Дисковый кэш текстов отдельным файлом с TTL и лимитом записей | В ArchiveTune тексты кэшируются в Room (`db/entities/LyricsEntity.kt`) |
 | Golden-тесты и `tool/`-проверки | Инфраструктура этого репозитория |
@@ -112,10 +109,10 @@
 |---|---|
 | **W1 Плеер** | `lib/state/player_controller.dart`, `lib/features/player/{now_playing_screen,player_controls,queue_list,floating_dock}.dart`, `lib/core/audio/**` |
 | **W2 Тексты** | `lib/features/player/{lyrics_view,lyrics_actions}.dart`, `lib/state/{lyrics_edits,catalog_providers}.dart`, `lib/data/local/lyrics_cache.dart`, `lib/data/sources/{lyrics_format,lyrics_match,romanization,better_lyrics_source,youly_plus_source,lrclib_source,kugou_source,unison_source,paxsenix_source}.dart` |
-| **W3 Настройки и состояние** | `lib/data/local/app_settings.dart`, `lib/state/providers.dart`, `lib/features/settings/**` (кроме `bypass_screen.dart` и новых подэкранов интеграций) |
+| **W3 Настройки и состояние** | `lib/data/local/app_settings.dart`, `lib/state/providers.dart`, `lib/features/settings/**` (кроме новых подэкранов интеграций) |
 | **W4 Библиотека и каталог** | `lib/features/{library,home,explore,search,album,artist,playlist}/**`, `lib/widgets/{track_tile,track_menu,media_card,section_list,section_carousel,horizontal_list,library_empty_state,library_spotlight_tile}.dart`, `lib/data/sources/{catalog_source,browse_parser,library_source}.dart`, `lib/state/library_providers.dart` |
 | **W5 Интеграции** | `lib/core/discord/**`, новые `lib/core/scrobbling/**`, новые `lib/features/settings/*_screen.dart` (подэкраны интеграций) |
-| **W6 Сеть и поток** | `lib/core/net/**`, `lib/data/sources/{stream_resolver,stream_proxy,stream_downloader,range_downloader}.dart`, `lib/features/settings/bypass_screen.dart` |
+| **W6 Сеть и поток** | `lib/data/sources/{stream_resolver,stream_proxy,stream_downloader,range_downloader}.dart` |
 | **W7 Оболочка и тема** | `lib/features/shell/**`, `lib/features/common/navigation.dart`, `lib/core/theme/**`, `lib/app.dart`, `lib/main.dart`, `lib/widgets/{artwork,async_views,empty_state,blurred_artwork_background}.dart` |
 
 Обозначения сложности: **S** — до ~100 строк, **M** — до ~400, **L** — больше.
@@ -249,7 +246,7 @@
   плюс дисковый кэш текстов по желанию; 2) «Загрузить из файла» — валидация и
   применение через `SettingsController`; 3) пункт в разделе «О приложении».
 - **Готово, когда:** после экспорта и импорта в другом профиле тема, порядок
-  источников текста, обход блокировок и прочее совпадают.
+  источников текста, интеграции и прочее совпадают.
 - **Проверка:** `flutter analyze lib`; глазами — экспорт, смена настроек,
   импорт, сравнение.
 - **Ориентир:** `backup/BackupArchiveRepository.kt`,
@@ -701,23 +698,6 @@
 - **Проверка:** `flutter analyze lib`; глазами — списки и плеер.
 - **Ориентир:** `utils/LowDataMode.kt`.
 - **Сложность:** S · **Зависимости:** нет.
-
-#### 6.3 Диагностика соединения в интерфейсе
-- **Зачем:** при «не играет» пользователь сам видит, где обрыв, не запуская
-  скрипты.
-- **Область:** `lib/features/settings/bypass_screen.dart`, новый
-  `lib/core/net/diagnostics.dart`.
-- **Что сделать:** 1) перенести логику `tool/diagnose.dart` в класс и вызвать
-  из экрана «Обход блокировок»; 2) пошаговый вывод: DNS, API напрямую, API с
-  подменой, медиахост, прокси; 3) кнопка «Проверить соединение» уже есть —
-  расширить до полного отчёта.
-- **Готово, когда:** отчёт показывает по шагам, что работает, а что нет, и
-  подсказывает включить прокси.
-- **Проверка:** `flutter analyze lib`; глазами — прогнать на рабочей и на
-  «сломанной» сети (VPN).
-- **Ориентир:** `ui/screens/settings/InternetSettings.kt`,
-  `network/ObserveNetworkBannerStateUseCase.kt`.
-- **Сложность:** M · **Зависимости:** W6.
 
 #### 6.4 Управление кэшами и хранилищем
 - **Зачем:** видеть, сколько занимают кэш текстов, загрузки и обложки, и
@@ -1303,8 +1283,6 @@ Shift+колесом и стрелками; максимизация по нат
      между пикселями дают щели);
    - **кромки окна и стык островков** (`window_title_bar.dart`,
      `floating_dock.dart` — стык 12, кромки для изменения размера);
-   - **обход блокировок** (`lib/core/net/**` — подмена хоста, прокси,
-     дробление TLS; медиахосты намеренно не подменяются).
 6. **Комментарии — по-русски**, как во всём проекте. Объясняй «почему», а не
    «что»; не оставляй мёртвый код.
 7. **Golden-тесты.** Если задача меняет интерфейс, покрытый голденами

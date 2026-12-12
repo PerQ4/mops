@@ -353,6 +353,30 @@ final FutureProvider<List<Artist>> subscriptionsProvider =
   return ref.watch(librarySourceProvider).subscriptions();
 });
 
+/// Исполнители для списков «библиотеки»: подписки плюс те, чьи треки сохранены.
+///
+/// Отдельно [libraryArtistsProvider] отдаёт исполнителей из любимых треков и
+/// **не** включает подписки: подписанные каналы — другой запрос InnerTube
+/// (`FEmusic_library_corpus_artists`). Из-за этого подписанные исполнители не
+/// появлялись в списках: их просто никто не запрашивал. Подписка — явный выбор
+/// человека, поэтому подписанные идут первыми, дальше — остальные.
+final FutureProvider<List<Artist>> libraryArtistsAllProvider =
+    FutureProvider<List<Artist>>((ref) async {
+  if (!_signedIn(ref)) return const <Artist>[];
+  final (List<Artist> subscribed, List<Artist> fromTracks) = await (
+    ref.watch(subscriptionsProvider.future),
+    ref.watch(libraryArtistsProvider.future),
+  ).wait;
+  final Set<String> seen = <String>{};
+  final List<Artist> merged = <Artist>[];
+  for (final Artist artist in <Artist>[...subscribed, ...fromTracks]) {
+    // Ключ — id канала; имя запасным ключом, если id пустой.
+    final String key = artist.id.isNotEmpty ? artist.id : artist.name;
+    if (seen.add(key)) merged.add(artist);
+  }
+  return merged;
+});
+
 /// Перечитывает всю библиотеку.
 ///
 /// Данные кэшируются на время работы приложения, поэтому без явного сброса
@@ -365,6 +389,7 @@ void refreshLibrary(WidgetRef ref) {
   ref.invalidate(likedSongsPlaylistProvider);
   ref.invalidate(librarySongsProvider);
   ref.invalidate(libraryArtistsProvider);
+  ref.invalidate(libraryArtistsAllProvider);
   ref.invalidate(subscriptionsProvider);
 }
 

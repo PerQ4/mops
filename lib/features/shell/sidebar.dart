@@ -786,7 +786,7 @@ class _LibraryList extends ConsumerWidget {
       likedPlaylistsProvider,
     );
     final AsyncValue<List<Album>> albums = ref.watch(likedAlbumsProvider);
-    final AsyncValue<List<Artist>> artists = ref.watch(libraryArtistsProvider);
+    final AsyncValue<List<Artist>> artists = ref.watch(libraryArtistsAllProvider);
 
     // Пока не загрузилась ни одна категория, показываем состояние целиком:
     // иначе на старте мигали бы три заголовка с пустыми списками.

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -316,42 +317,58 @@ class _CommandPaletteState extends ConsumerState<_CommandPalette> {
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 640, maxHeight: 480),
             child: Material(
-              // Палитра — самостоятельная поверхность, приподнятая над фоном.
-              color: scheme.surfaceContainerHigh,
+              // «Стекло»: сама панель прозрачна, фон под ней размывает
+              // нижний слой `Stack`, а скругление и обрезку даёт `Material`.
+              color: Colors.transparent,
               elevation: 6,
               clipBehavior: Clip.antiAlias,
               borderRadius: BorderRadius.circular(28),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
+              child: Stack(
                 children: <Widget>[
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
-                    child: m3e.M3ESearchBar(
-                      controller: _controller,
-                      autoFocus: true,
-                      textInputAction: TextInputAction.search,
-                      hintText: 'Поиск: треки, альбомы, исполнители…',
-                      leading: const Icon(Icons.search),
-                      showClearButton: true,
-                      // Панель неподвижна: поле не должно расширяться на фокус
-                      // и «дышать» отступами, как автономная строка поиска.
-                      expandOnFocus: false,
-                      margin: 0,
-                      focusedMargin: 0,
-                      backgroundColor: WidgetStatePropertyAll<Color>(
-                        scheme.surfaceContainerHighest,
+                  // Размытие фона и полупрозрачная заливка поверх него.
+                  Positioned.fill(
+                    child: BackdropFilter(
+                      filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
+                      child: ColoredBox(
+                        color: scheme.surfaceContainerHigh.withValues(
+                          alpha: 0.82,
+                        ),
                       ),
-                      // Тап внутри панели не должен снимать фокус с поля:
-                      // иначе стрелки перестанут работать. Мимо панели тап
-                      // закрывает маршрут через `barrierDismissible`.
-                      onTapOutside: (PointerDownEvent event) {},
-                      onSubmitted: (String _) => _activate(items, selected),
-                      onEscape: _close,
                     ),
                   ),
-                  Divider(height: 1, color: scheme.outlineVariant),
-                  Flexible(child: _body(context, results, items, selected)),
-                  _footer(context),
+                  Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+                        child: m3e.M3ESearchBar(
+                          controller: _controller,
+                          autoFocus: true,
+                          textInputAction: TextInputAction.search,
+                          hintText: 'Поиск: треки, альбомы, исполнители…',
+                          leading: const Icon(Icons.search),
+                          showClearButton: true,
+                          // Панель неподвижна: поле не должно расширяться на
+                          // фокус и «дышать» отступами, как строка поиска.
+                          expandOnFocus: false,
+                          margin: 0,
+                          focusedMargin: 0,
+                          backgroundColor: WidgetStatePropertyAll<Color>(
+                            scheme.surfaceContainerHighest,
+                          ),
+                          // Тап внутри панели не должен снимать фокус с поля:
+                          // иначе стрелки перестанут работать. Мимо панели тап
+                          // закрывает маршрут через `barrierDismissible`.
+                          onTapOutside: (PointerDownEvent event) {},
+                          onSubmitted: (String _) => _activate(items, selected),
+                          onEscape: _close,
+                        ),
+                      ),
+                      Divider(height: 1, color: scheme.outlineVariant),
+                      Flexible(child: _body(context, results, items, selected)),
+                      _footer(context),
+                    ],
+                  ),
                 ],
               ),
             ),

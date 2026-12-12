@@ -11,8 +11,6 @@
 // сколько занял запрос и что именно ответил сервис.
 import 'dart:io';
 
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
 import 'package:mops/data/models/models.dart';
 import 'package:mops/data/sources/better_lyrics_source.dart';
 import 'package:mops/data/sources/kugou_source.dart';
@@ -52,7 +50,6 @@ Future<void> _probe(
 }
 
 Future<void> main(List<String> args) async {
-  await BypassManager.instance.apply(const AntiDpiConfig());
   final String title = args.isNotEmpty ? args[0] : 'Never Gonna Give You Up';
   final String artist = args.length > 1 ? args[1] : 'Rick Astley';
   const Duration duration = Duration(minutes: 3, seconds: 33);
@@ -81,6 +78,5 @@ Future<void> main(List<String> args) async {
   youly.dispose();
   kugou.dispose();
   lrclib.dispose();
-  await BypassManager.instance.dispose();
   exit(0);
 }

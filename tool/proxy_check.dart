@@ -6,8 +6,6 @@
 import 'dart:io';
 
 import 'package:mops/core/innertube/innertube_client.dart';
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
 import 'package:mops/data/sources/stream_proxy.dart';
 
 const String _ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) '
@@ -15,7 +13,6 @@ const String _ua = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 15_7_3) '
 
 Future<void> main(List<String> args) async {
   final String videoId = args.isNotEmpty ? args.first : 'dQw4w9WgXcQ';
-  await BypassManager.instance.apply(const AntiDpiConfig());
   final InnerTubeClient client = InnerTubeClient(locale: 'en', region: 'US');
 
   final Map<String, dynamic> response = await client.post(
@@ -99,7 +96,6 @@ Future<void> main(List<String> args) async {
   head.close(force: true);
 
   await proxy.dispose();
-  await BypassManager.instance.dispose();
   exit(0);
 }
 

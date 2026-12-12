@@ -456,7 +456,6 @@ void main() {
           initialSettingsProvider.overrideWithValue(settings),
           initialSessionProvider.overrideWithValue(null),
           desktopScaleProvider.overrideWithValue(DesktopScaleInfo.none),
-          bypassAutoVerifyProvider.overrideWithValue(false),
           audioEngineProvider.overrideWithValue(_FakeAudioEngine()),
           homeSectionsProvider.overrideWith((ref) => _fakeHome()),
           exploreSectionsProvider.overrideWith((ref) => _fakeHome()),

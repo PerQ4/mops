@@ -33,6 +33,17 @@ class MediaKitEngine implements AudioEngine {
     // Цепочку `af` движок не держит сам: он её совладелец вместе с монитором
     // уровня. Владелец один на плеер — см. [MpvAudioChain].
     _chain = MpvAudioChain.forPlayer(_player);
+    final platform = _player.platform;
+    if (platform is NativePlayer) {
+      // googlevideo отдаёт 403 при UA mpv — представляемся обычным браузером.
+      unawaited(
+        platform.setProperty(
+          'user-agent',
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+              '(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+        ),
+      );
+    }
     _attach();
   }
 

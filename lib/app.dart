@@ -6,12 +6,9 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/seed_colors.dart';
+import 'core/theme/motion.dart';
 import 'core/theme/ui_scaler.dart';
 import 'core/discord/discord_presence.dart';
-import 'core/net/anti_dpi.dart';
-import 'core/net/bypass.dart';
-import 'core/net/fronting.dart';
-import 'core/net/local_proxy.dart';
 import 'core/platform/media_keys.dart';
 import 'data/local/app_settings.dart';
 import 'features/shell/app_shell.dart';
@@ -39,88 +36,13 @@ class _MopsAppState extends ConsumerState<MopsApp> {
   @override
   void initState() {
     super.initState();
-    // Проверку удобства ради делаем после первого кадра, чтобы не задерживать
-    // запуск: она может занять несколько секунд.
+    // Работу после первого кадра делаем не задерживая запуск.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      unawaited(_configureAccess());
       unawaited(_initDiscordPresence());
       // Медиаклавиши и системный оверлей: подписка живёт всё время работы
       // приложения, поэтому создаём её один раз и никуда не сохраняем ссылку.
       ref.read(mediaKeysProvider);
     });
-  }
-
-  /// Приводит доступ к сети в рабочее состояние — всё автоматически.
-  ///
-  /// Два независимых шага:
-  ///
-  ///  1. Если подмена хоста через узел не работает, а прямой доступ есть —
-  ///     выключаем её, чтобы приложение не осталось без данных.
-  ///  2. Если медиахост (звук) недоступен, ищем локальный прокси. Провайдер
-  ///     блокирует медиасерверы отдельно, и подменить их хост нельзя:
-  ///     у них собственный backend. Зато обычный локальный прокси решает
-  ///     задачу целиком, а он есть почти у каждого, кто обходит блокировки.
-  ///
-  /// Пользователю ничего настраивать не нужно.
-  Future<void> _configureAccess() async {
-    if (!ref.read(bypassAutoVerifyProvider)) return;
-
-    final SettingsController controller =
-        ref.read(settingsControllerProvider.notifier);
-
-    try {
-      AppSettings settings = ref.read(settingsControllerProvider);
-
-      // Шаг 1: если прямой доступ работает, свой обход не нужен и только
-      // мешает. Под VPN (Cloudflare WARP и подобными) подмена хоста ломает
-      // запросы, хотя напрямую всё грузится — именно поэтому у друга «ничего
-      // не грузилось». Выключаем обход целиком, когда прямой доступ есть.
-      if (!settings.bypass.usesProxy &&
-          await ConnectivityCheck.dataReachable(fronting: false)) {
-        if (settings.bypass.isEnabled) {
-          await controller.setFrontingEnabled(false);
-          if (settings.bypass.fragments) {
-            await controller.setBypass(
-              settings.bypass.copyWith(
-                fragmentation: FragmentationLevel.off,
-              ),
-            );
-          }
-          debugPrint('[Access] прямой доступ есть — свой обход выключен');
-        }
-      }
-
-      // Шаг 2: доступен ли звук. Если да — искать прокси незачем.
-      if (await ConnectivityCheck.mediaReachable()) {
-        debugPrint('[Access] медиахост доступен напрямую — прокси не нужен');
-        return;
-      }
-
-      settings = ref.read(settingsControllerProvider);
-      if (!settings.autoDetectProxy || settings.bypass.usesProxy) return;
-
-      debugPrint('[Access] медиахост заблокирован — ищу локальный прокси');
-      final LocalProxy? proxy = await LocalProxyDetector.find(
-        onFound: (LocalProxy found) =>
-            debugPrint('[Access] найден прокси: $found'),
-      );
-
-      if (proxy == null) {
-        debugPrint('[Access] локальный прокси не найден');
-        return;
-      }
-
-      // Прокси закрывает всё сразу — подмена хоста больше не нужна.
-      await controller.setProxy(
-        kind: proxy.kind,
-        host: proxy.host,
-        port: proxy.port,
-      );
-      await controller.setFrontingEnabled(false);
-      debugPrint('[Access] включён прокси ${proxy.label}');
-    } on Object catch (error) {
-      debugPrint('[Access] проверка не удалась: $error');
-    }
   }
 
   /// Первичная отправка presence: `ref.listen` не срабатывает на первый кадр.
@@ -137,11 +59,6 @@ class _MopsAppState extends ConsumerState<MopsApp> {
     final ThemeModePreference preference = ref.watch(
       settingsControllerProvider.select((s) => s.themeMode),
     );
-
-    // Смена настроек обхода должна применяться сразу, без перезапуска.
-    ref.listen(bypassProvider, (AntiDpiConfig? previous, AntiDpiConfig next) {
-      BypassManager.instance.apply(next);
-    });
 
     // Шрифт — часть темы, но `themeDataProvider` собирает её из палитры и
     // шрифт не отслеживает (он живёт рядом с темой, как флаг движений).
@@ -173,6 +90,9 @@ class _MopsAppState extends ConsumerState<MopsApp> {
       theme: themes.light,
       darkTheme: themes.dark,
       themeMode: preference.themeMode,
+      // ArchiveTune 16: смена палитры не «прыгает», а перетекает.
+      themeAnimationDuration: const Duration(milliseconds: 480),
+      themeAnimationCurve: MotionCurve.emphasized,
       locale: const Locale('ru'),
       supportedLocales: const <Locale>[Locale('ru'), Locale('en')],
       localizationsDelegates: const <LocalizationsDelegate<Object>>[

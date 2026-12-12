@@ -4,12 +4,9 @@
 //   dart run tool/media_probe.dart get    — получить ссылку, сохранить, проверить
 //   dart run tool/media_probe.dart test   — взять сохранённую ссылку и проверить
 //
-// Нужно, чтобы сравнить выдачу с системным обходом и без него.
 import 'dart:io';
 
 import 'package:mops/core/innertube/innertube_client.dart';
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
 
 const String _ua = 'com.google.android.apps.youtube.vr.oculus/1.65.10 '
     '(Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip';
@@ -18,11 +15,6 @@ const String _file = '/tmp/opencode/media_url.txt';
 
 Future<void> main(List<String> args) async {
   final String mode = args.isNotEmpty ? args.first : 'get';
-  // В режиме test обход не поднимаем: как раз проверяем выдачу без него,
-  // а bootstrap обхода сам ходит в сеть и без zapret не пройдёт.
-  if (mode != 'test') {
-    await BypassManager.instance.apply(const AntiDpiConfig());
-  }
 
   String raw;
   if (mode == 'test') {
@@ -82,7 +74,6 @@ Future<void> main(List<String> args) async {
   stdout.writeln('  кусок 0 (0–1 МБ): ${first > 0 ? "ок, $first байт" : "нет"}');
   stdout.writeln('  кусок 1 (1–2 МБ): ${second > 0 ? "ок, $second байт" : "403"}');
 
-  await BypassManager.instance.dispose();
   exit(0);
 }
 

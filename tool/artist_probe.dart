@@ -12,8 +12,6 @@ import 'dart:io';
 
 import 'package:mops/core/innertube/innertube_client.dart';
 import 'package:mops/core/innertube/renderer.dart';
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
 import 'package:mops/data/models/models.dart';
 import 'package:mops/data/sources/browse_parser.dart';
 import 'package:mops/data/sources/library_source.dart';
@@ -101,7 +99,6 @@ void _dumpResponsive(Map renderer, {String? fallbackPlaylistId}) {
 }
 
 Future<void> main() async {
-  await BypassManager.instance.apply(const AntiDpiConfig());
 
   final String cookieString = (jsonDecode(
     File(_sessionPath).readAsStringSync(),
@@ -158,7 +155,6 @@ Future<void> main() async {
     exitCode = 1;
   } finally {
     client.dispose();
-    await BypassManager.instance.dispose();
   }
   exit(exitCode);
 }

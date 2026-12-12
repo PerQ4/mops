@@ -1,24 +1,15 @@
-// Проверка скачивания аудиопотока при включённом обходе.
+// Проверка скачивания аудиопотока.
 //
 // Запуск: dart run tool/audio_probe.dart [videoId]
 //
 // Проверяет, что ссылку на поток удаётся получить и что сами байты
-// действительно скачиваются через приложение (GStreamer сюда не входит:
-// при обходе звук качает приложение и проигрывает из кэша).
+// действительно скачиваются через приложение.
 import 'dart:io';
 
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/bypass.dart';
-import 'package:mops/core/net/fronting.dart';
 import 'package:youtube_explode_dart/youtube_explode_dart.dart';
 
 Future<void> main(List<String> args) async {
   final String videoId = args.isNotEmpty ? args.first : '9RfVp-GhKfs';
-
-  await BypassManager.instance.apply(
-    const AntiDpiConfig(fronting: FrontingConfig(enabled: true)),
-  );
-  stdout.writeln('Обход включён: ${BypassManager.instance.isActive}\n');
 
   final YoutubeExplode yt = YoutubeExplode();
   try {
@@ -75,7 +66,6 @@ Future<void> main(List<String> args) async {
     exitCode = 1;
   } finally {
     yt.close();
-    await BypassManager.instance.dispose();
   }
   exit(exitCode);
 }
