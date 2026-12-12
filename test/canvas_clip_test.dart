@@ -299,4 +299,72 @@ void main() {
       reason: 'если WebView2 не откроет файл, страница возьмёт сетевой адрес',
     );
   });
+
+  test('мёртвый основной сервис — пробуем зеркало', () async {
+    final List<String> hosts = <String>[];
+    final MockClient mock = MockClient((http.Request request) async {
+      hosts.add(request.url.host);
+      if (request.url.host == 'artwork.boidu.dev') {
+        throw http.ClientException('connection reset');
+      }
+      return http.Response(jsonEncode(canvasFixture()), 200);
+    });
+
+    final CanvasClip? clip = await InnerTubeClient(
+      httpClient: mock,
+    ).canvasClip(title: 'Blinding Lights', artist: 'The Weeknd');
+
+    expect(
+      hosts,
+      <String>['artwork.boidu.dev', 'artwork.betterlyrics.org'],
+      reason: 'основной хост не ответил — запрос уходит на зеркало',
+    );
+    expect(clip?.videoUrl, endsWith('canvas.mp4'));
+  });
+
+  test('статус канваса: 404 — сервис жив, клипа нет', () async {
+    final CanvasClipCache cache = CanvasClipCache(
+      InnerTubeClient(
+        httpClient: MockClient((_) async => http.Response('', 404)),
+      ),
+      directory: () async => null,
+    );
+    addTearDown(cache.dispose);
+
+    final CanvasLookup lookup = await cache.lookup(
+      const CanvasRequest(
+        videoId: 'dQw4w9WgXcQ',
+        title: 'Песня',
+        artist: 'Исполнитель',
+      ),
+    );
+
+    expect(lookup.clip, isNull);
+    expect(lookup.reachable, isTrue);
+  });
+
+  test('статус канваса: 5xx на всех зеркалах — сервис недоступен', () async {
+    final CanvasClipCache cache = CanvasClipCache(
+      InnerTubeClient(
+        httpClient: MockClient((_) async => http.Response('', 525)),
+      ),
+      directory: () async => null,
+    );
+    addTearDown(cache.dispose);
+
+    final CanvasLookup lookup = await cache.lookup(
+      const CanvasRequest(
+        videoId: 'dQw4w9WgXcQ',
+        title: 'Песня',
+        artist: 'Исполнитель',
+      ),
+    );
+
+    expect(lookup.clip, isNull);
+    expect(
+      lookup.reachable,
+      isFalse,
+      reason: '525 у сломанного зеркала — не ответ сервиса',
+    );
+  });
 }

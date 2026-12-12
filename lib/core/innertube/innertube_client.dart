@@ -163,6 +163,9 @@ class InnerTubeClient {
 
   InnerTubeConfig? _config;
 
+  /// Хост канвасов, который уже ответил в этой сессии, — его пробуем первым.
+  String? _canvasServiceOrigin;
+
   /// Меняет стратегию авторизации (вход/выход) без пересоздания клиента.
   void setAuth(AuthProvider value) => auth = value;
 
@@ -356,48 +359,91 @@ class InnerTubeClient {
   ///
   /// Почему запрос идёт не в InnerTube: канваса там нет. У ArchiveTune
   /// (`CanvasArtworkRepository` → `ArchiveTuneCanvas`) адрес берётся из
-  /// отдельного сервиса `https://artwork.boidu.dev/` по паре «песня +
-  /// исполнитель», а `player`/`next` YouTube Music такого поля не отдают.
-  /// Повторяем ровно этот запрос — и тем же HTTP-клиентом, что и остальные
-  /// вызовы: он уже представляется браузером и держит общий пул соединений.
+  /// отдельного сервиса по паре «песня + исполнитель», а `player`/`next`
+  /// YouTube Music такого поля не отдают. Повторяем ровно этот запрос — и тем
+  /// же HTTP-клиентом, что и остальные вызовы: он уже представляется браузером
+  /// и держит общий пул соединений.
   ///
   /// `null` — нормальный ответ: канваса у трека нет либо сервис недоступен.
-  /// Различать эти случаи вызывающему не нужно — на экране остаётся обложка.
   Future<CanvasClip?> canvasClip({
     required String title,
     required String artist,
     String? storefront,
     bool forceRefresh = false,
   }) async {
-    // Пустые имена сервис всё равно отвергнет — не тратим на них запрос.
-    if (title.trim().isEmpty || artist.trim().isEmpty) return null;
-
-    final Uri uri = Uri.parse(kCanvasArtworkService).replace(
-      queryParameters: <String, String>{
-        's': title.trim(),
-        'a': artist.trim(),
-        if (storefront != null && storefront.trim().isNotEmpty)
-          'storefront': storefront.trim().toLowerCase(),
-      },
+    final ({CanvasClip? clip, bool reachable}) lookup = await canvasClipLookup(
+      title: title,
+      artist: artist,
+      storefront: storefront,
+      forceRefresh: forceRefresh,
     );
+    return lookup.clip;
+  }
 
-    try {
-      final http.Response res = await _http
-          .get(
-            uri,
-            headers: <String, String>{
-              'User-Agent': _userAgent,
-              'Accept': 'application/json',
-              if (forceRefresh) 'Cache-Control': 'no-cache',
-            },
-          )
-          .timeout(const Duration(seconds: 18));
-      if (res.statusCode != 200) return null;
-      return canvasClipFromJson(jsonDecode(utf8.decode(res.bodyBytes)));
-    } on Object {
-      // Сеть, таймаут, битый JSON — для обложки это одно и то же: канваса нет.
-      return null;
+  /// Канвас вместе с признаком «сервис вообще ответил».
+  ///
+  /// Нужен панели настройки: «клипа нет» и «сервис недоступен» — разные
+  /// сообщения, а [canvasClip] намеренно скрывает разницу от экрана плеера.
+  ///
+  /// Зеркала перебираются по порядку, а первый ответивший хост запоминается на
+  /// сессию, чтобы не ждать мёртвый сервис на каждом треке.
+  Future<({CanvasClip? clip, bool reachable})> canvasClipLookup({
+    required String title,
+    required String artist,
+    String? storefront,
+    bool forceRefresh = false,
+  }) async {
+    // Пустые имена сервис всё равно отвергнет — не тратим на них запрос.
+    if (title.trim().isEmpty || artist.trim().isEmpty) {
+      return (clip: null, reachable: false);
     }
+
+    final String? preferred = _canvasServiceOrigin;
+    final List<String> hosts = <String>[
+      ?preferred,
+      for (final String host in kCanvasArtworkServices)
+        if (host != preferred) host,
+    ];
+
+    for (final String host in hosts) {
+      final Uri uri = Uri.parse(host).replace(
+        queryParameters: <String, String>{
+          's': title.trim(),
+          'a': artist.trim(),
+          if (storefront != null && storefront.trim().isNotEmpty)
+            'storefront': storefront.trim().toLowerCase(),
+        },
+      );
+
+      try {
+        final http.Response res = await _http
+            .get(
+              uri,
+              headers: <String, String>{
+                'User-Agent': _userAgent,
+                'Accept': 'application/json',
+                if (forceRefresh) 'Cache-Control': 'no-cache',
+              },
+            )
+            .timeout(const Duration(seconds: 18));
+        // 5xx — хост сломан (у зеркала бывает 525), пробуем следующий. 4xx
+        // значит, что сервис жив, но клипа не знает.
+        if (res.statusCode >= 500) continue;
+        _canvasServiceOrigin = host;
+        if (res.statusCode != 200) {
+          return (clip: null, reachable: true);
+        }
+        return (
+          clip: canvasClipFromJson(jsonDecode(utf8.decode(res.bodyBytes))),
+          reachable: true,
+        );
+      } on Object {
+        // Сеть, таймаут, битый JSON — пробуем следующее зеркало.
+        continue;
+      }
+    }
+
+    return (clip: null, reachable: false);
   }
 
   /// Мутации (лайк, подписка, плейлисты) — всегда требуют входа.
@@ -620,6 +666,16 @@ class InnerTubeException implements Exception {
 /// обычный GET с парой `s` (песня) и `a` (исполнитель); ответ — JSON с
 /// адресами видео канваса.
 const String kCanvasArtworkService = 'https://artwork.boidu.dev/';
+
+/// Зеркала сервиса канвасов в порядке предпочтения.
+///
+/// `boidu.dev` бывает недоступен (connection reset), а прямой адрес
+/// BetterLyrics отвечает и отдаёт тот же формат. Первый ответивший хост
+/// запоминается на сессию (см. [InnerTubeClient.canvasClipLookup]).
+const List<String> kCanvasArtworkServices = <String>[
+  kCanvasArtworkService,
+  'https://artwork.betterlyrics.org/',
+];
 
 /// Канвас трека: зацикленное видео, которым заменяется обложка.
 class CanvasClip {

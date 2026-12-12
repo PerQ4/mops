@@ -382,6 +382,37 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> setCanvasArtwork(bool value) =>
       update((AppSettings s) => s.copyWith(canvasArtwork: value));
 
+  /// Внешний вид полного экрана одним изменением — для пресетов панели.
+  ///
+  /// Пресет — это один жест пользователя, поэтому и запись одна: иначе каждый
+  /// переключатель пересобирал бы экран и писал настройки по отдельности.
+  /// Выравнивание подписи пресеты не трогают — оно не входит в их описание.
+  Future<void> setPlayerLook({
+    required PlayerBackgroundStyle background,
+    required bool blur,
+    required double blurRadius,
+    required bool liveCover,
+    required bool canvas,
+    required bool visualizer,
+    required VisualizerStyle visualizerStyle,
+    required LyricsPlacement lyrics,
+  }) =>
+      update(
+        (AppSettings s) => s.copyWith(
+          playerBackgroundStyle: background,
+          disableBlur: !blur,
+          blurRadius: blurRadius,
+          liveCoverEnabled: liveCover,
+          canvasArtwork: canvas,
+          visualizerEnabled: visualizer,
+          visualizerStyle: visualizerStyle,
+          lyricsPlacement: lyrics,
+          lyricsPlacementLast: lyrics == LyricsPlacement.off
+              ? s.lyricsPlacementLast
+              : lyrics,
+        ),
+      );
+
   /// Запись статистики прослушиваний (задача 8.1). Выключение не стирает уже
   /// собранное — стереть можно на экране статистики.
   Future<void> setListeningStatsEnabled(bool value) =>
@@ -918,8 +949,8 @@ class CanvasClipCache {
 
   /// Запросы, которые уже идут: обложка в панели и на полном экране могут
   /// попросить один и тот же трек одновременно.
-  final Map<String, Future<CanvasClip?>> _inFlight =
-      <String, Future<CanvasClip?>>{};
+  final Map<String, Future<CanvasLookup>> _inFlight =
+      <String, Future<CanvasLookup>>{};
 
   /// Скачивания клипов: один и тот же адрес не качается дважды.
   final Set<String> _downloads = <String>{};
@@ -929,9 +960,26 @@ class CanvasClipCache {
 
   /// Канвас трека или `null`, если его нет.
   Future<CanvasClip?> clip(CanvasRequest request, {String? storefront}) async {
+    final CanvasLookup lookup = await this.lookup(
+      request,
+      storefront: storefront,
+    );
+    return lookup.clip;
+  }
+
+  /// Канвас вместе с тем, ответил ли сервис.
+  ///
+  /// Панель настройки показывает разное для «клипа нет» и «сервис недоступен»,
+  /// поэтому промах и недоступность кэшируются отдельными признаками.
+  Future<CanvasLookup> lookup(
+    CanvasRequest request, {
+    String? storefront,
+  }) async {
     final String song = canvasSongTitle(request.title);
     final String artist = canvasArtistName(request.artist);
-    if (song.isEmpty || artist.isEmpty) return null;
+    if (song.isEmpty || artist.isEmpty) {
+      return const CanvasLookup(clip: null, reachable: false);
+    }
 
     final String key = _key(song, artist, storefront);
     final _CanvasResponse? cached = _responses[key];
@@ -940,13 +988,13 @@ class CanvasClipCache {
       _responses
         ..remove(key)
         ..[key] = cached;
-      return cached.clip;
+      return CanvasLookup(clip: cached.clip, reachable: cached.reachable);
     }
 
-    final Future<CanvasClip?>? running = _inFlight[key];
+    final Future<CanvasLookup>? running = _inFlight[key];
     if (running != null) return running;
 
-    final Future<CanvasClip?> job = _resolve(
+    final Future<CanvasLookup> job = _resolve(
       key: key,
       song: song,
       artist: artist,
@@ -971,7 +1019,7 @@ class CanvasClipCache {
   /// Первый — чистые название и исполнитель (без «(Official Video)» и
   /// «feat. …»), второй — как есть: сервис иногда знает трек именно под
   /// полным названием. Каждый ответ проверяется на принадлежность треку.
-  Future<CanvasClip?> _resolve({
+  Future<CanvasLookup> _resolve({
     required String key,
     required String song,
     required String artist,
@@ -984,31 +1032,47 @@ class CanvasClipCache {
       (rawTitle.trim(), rawArtist.trim()),
     ];
 
+    bool reachable = false;
     for (final (String title, String performer) in candidates) {
       if (title.isEmpty || performer.isEmpty) continue;
-      final CanvasClip? clip = await _client.canvasClip(
+      final ({CanvasClip? clip, bool reachable}) result =
+          await _client.canvasClipLookup(
         title: title,
         artist: performer,
         storefront: storefront,
       );
+      reachable = reachable || result.reachable;
+      final CanvasClip? clip = result.clip;
       if (clip == null) continue;
       if (!canvasClipMatchesSong(clip, title: title, artist: performer)) {
         debugPrint('[Canvas] сервис отдал канвас другого трека: $title');
         continue;
       }
       final CanvasClip playable = await _preferCachedFile(clip);
-      _remember(key, playable);
-      return playable;
+      final CanvasLookup lookup = CanvasLookup(
+        clip: playable,
+        reachable: true,
+      );
+      _remember(key, lookup);
+      return lookup;
     }
 
-    _remember(key, null);
-    return null;
+    final CanvasLookup lookup = CanvasLookup(
+      clip: null,
+      reachable: reachable,
+    );
+    _remember(key, lookup);
+    return lookup;
   }
 
-  void _remember(String key, CanvasClip? clip) {
+  void _remember(String key, CanvasLookup lookup) {
     _responses
       ..remove(key)
-      ..[key] = _CanvasResponse(clip: clip, at: DateTime.now());
+      ..[key] = _CanvasResponse(
+        clip: lookup.clip,
+        reachable: lookup.reachable,
+        at: DateTime.now(),
+      );
     while (_responses.length > _maxResponses) {
       _responses.remove(_responses.keys.first);
     }
@@ -1178,14 +1242,47 @@ Future<Directory?> _defaultDirectory() async {
 }
 
 class _CanvasResponse {
-  const _CanvasResponse({required this.clip, required this.at});
+  const _CanvasResponse({
+    required this.clip,
+    required this.reachable,
+    required this.at,
+  });
 
   /// `null` — канваса у трека нет (тоже результат, и его тоже запоминаем).
   final CanvasClip? clip;
+
+  /// Сервис ответил на запрос. Ложь означает «все зеркала недоступны», и это
+  /// не то же самое, что «клипа нет»: панель настройки говорит разное.
+  final bool reachable;
+
   final DateTime at;
 
   bool get isExpired =>
       DateTime.now().difference(at) > CanvasClipCache._responseTtl;
+}
+
+/// Результат поиска канваса: клип (если он есть) и признак, что сервис ответил.
+///
+/// Отдельно от [CanvasClip], потому что «клипа у трека нет» и «сервис лежит» —
+/// разные состояния для панели настройки, а плееру оба случая одинаковы.
+@immutable
+class CanvasLookup {
+  const CanvasLookup({required this.clip, required this.reachable});
+
+  final CanvasClip? clip;
+  final bool reachable;
+}
+
+/// Состояние канваса для текущего трека — то, что показывает панель настройки.
+enum CanvasStatus {
+  /// Клип найден и относится к этому треку.
+  found,
+
+  /// Сервис ответил, но клипа для трека нет.
+  missing,
+
+  /// Ни одно зеркало не ответило.
+  unavailable,
 }
 
 /// Кэш канвасов. Пересоздаётся вместе с InnerTube-клиентом (смена региона или
@@ -1217,6 +1314,27 @@ final canvasClipProvider = FutureProvider.autoDispose
         request,
         storefront: region,
       );
+    });
+
+/// Статус канваса для панели настройки — без привязки к переключателю.
+///
+/// Панель показывает его и при выключенном Canvas: иначе нельзя понять,
+/// включать ли настройку ради трека, у которого клипа всё равно нет. Запрос
+/// идёт через тот же кэш, что и показ, поэтому повторно ничего не качается.
+final canvasStatusProvider = FutureProvider.autoDispose
+    .family<CanvasStatus, CanvasRequest>((Ref ref, CanvasRequest request) async {
+      final String region = ref.watch(
+        settingsControllerProvider.select(
+          (AppSettings s) => s.streamingRegion,
+        ),
+      );
+      final CanvasLookup lookup = await ref
+          .watch(canvasClipCacheProvider)
+          .lookup(request, storefront: region);
+      if (lookup.clip != null) return CanvasStatus.found;
+      return lookup.reachable
+          ? CanvasStatus.missing
+          : CanvasStatus.unavailable;
     });
 
 /// Локальный посредник: через него плеер играет поток, а данные у YouTube

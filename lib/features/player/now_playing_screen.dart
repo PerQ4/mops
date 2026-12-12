@@ -24,8 +24,9 @@ import 'canvas_artwork.dart';
 import 'equalizer.dart';
 import 'lyrics_view.dart';
 import 'media_info.dart';
-import 'queue_list.dart';
 import 'player_controls.dart';
+import 'player_customize_sheet.dart';
+import 'queue_list.dart';
 import 'sleep_timer.dart';
 
 /// Полноэкранный плеер для узких экранов.
@@ -42,6 +43,21 @@ class NowPlayingScreen extends ConsumerStatefulWidget {
 }
 
 class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
+  /// Панель настройки открыта на широком экране.
+  ///
+  /// На узком её заменяет модальный лист: выезжающая сбоку панель там съела
+  /// бы весь экран. Состояние живёт здесь, чтобы экран за панелью оставался
+  /// тем же деревом и перерисовывался от настроек сразу.
+  bool _customizeOpen = false;
+
+  void _openCustomize() {
+    if (context.isExpandedLayout) {
+      setState(() => _customizeOpen = true);
+    } else {
+      showPlayerCustomizeModal(context);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final PlayerUiState player = ref.watch(playerControllerProvider);
@@ -92,73 +108,121 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                     animate: player.isPlaying,
                   ),
                 ),
-                SafeArea(
-                  child: Column(
+                Positioned.fill(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: <Widget>[
-                      _TopBar(
-                        placement: placement,
-                        onToggleLyrics: () => ref
-                            .read(settingsControllerProvider.notifier)
-                            .toggleLyricsPlacement(),
-                      ),
-                      // На широком экране раскладка двухколоночная: обложка
-                      // слева, управление справа. Вертикальная «телефонная»
-                      // колонка на десктопе растягивала обложку на пол-экрана
-                      // и оставляла пустоту по бокам.
                       Expanded(
-                        child: wide
-                            ? Row(
-                                children: <Widget>[
-                                  Expanded(
-                                    flex: 5,
-                                    child: _Stage(
-                                      showLyrics: lyricsInStage,
-                                      track: track,
-                                      animate: player.isPlaying,
-                                    ),
-                                  ),
-                                  Expanded(
-                                    flex: 4,
-                                    // Очередь сверху — своя прокручиваемая
-                                    // область; шапку скрываем, название и
-                                    // действия уже есть в блоке управления.
-                                    // Боковые отступы задаёт сам блок
-                                    // управления (`playerInset`), поэтому
-                                    // внешнего отступа здесь нет: иначе
-                                    // справа он удвоился бы.
-                                    child: _StackedControls(
-                                      reserve: lyricsInQueue
-                                          ? _kLyricsPanelMinHeight
-                                          : _kQueueMinHeight,
-                                      track: track,
-                                      player: player,
-                                      flexible: lyricsInQueue
-                                          ? LyricsView(
-                                              key: ValueKey<String>(
-                                                'stage-lyrics-${track.id}',
-                                              ),
-                                              videoId: track.id,
-                                            )
-                                          : const QueueList(
-                                              showHeader: false,
-                                              showCurrent: false,
-                                              showCarousel: false,
-                                            ),
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : _StackedControls(
-                                reserve: _kStageMinHeight,
-                                track: track,
-                                player: player,
-                                flexible: _Stage(
-                                  showLyrics: lyricsInStage,
-                                  track: track,
-                                  animate: player.isPlaying,
-                                ),
+                        child: SafeArea(
+                          child: Column(
+                            children: <Widget>[
+                              _TopBar(
+                                placement: placement,
+                                onToggleLyrics: () => ref
+                                    .read(settingsControllerProvider.notifier)
+                                    .toggleLyricsPlacement(),
+                                onCustomize: _openCustomize,
                               ),
+                              // На широком экране раскладка двухколоночная: обложка
+                              // слева, управление справа. Вертикальная «телефонная»
+                              // колонка на десктопе растягивала обложку на пол-экрана
+                              // и оставляла пустоту по бокам.
+                              Expanded(
+                                child: wide
+                                    ? Row(
+                                        children: <Widget>[
+                                          Expanded(
+                                            flex: 5,
+                                            child: _Stage(
+                                              showLyrics: lyricsInStage,
+                                              track: track,
+                                              animate: player.isPlaying,
+                                            ),
+                                          ),
+                                          Expanded(
+                                            flex: 4,
+                                            // Очередь сверху — своя прокручиваемая
+                                            // область; шапку скрываем, название и
+                                            // действия уже есть в блоке управления.
+                                            // Боковые отступы задаёт сам блок
+                                            // управления (`playerInset`), поэтому
+                                            // внешнего отступа здесь нет: иначе
+                                            // справа он удвоился бы.
+                                            child: _StackedControls(
+                                              reserve: lyricsInQueue
+                                                  ? _kLyricsPanelMinHeight
+                                                  : _kQueueMinHeight,
+                                              track: track,
+                                              player: player,
+                                              flexible: lyricsInQueue
+                                                  ? LyricsView(
+                                                      key: ValueKey<String>(
+                                                        'stage-lyrics-${track.id}',
+                                                      ),
+                                                      videoId: track.id,
+                                                    )
+                                                  : const QueueList(
+                                                      showHeader: false,
+                                                      showCurrent: false,
+                                                      showCarousel: false,
+                                                    ),
+                                            ),
+                                          ),
+                                        ],
+                                      )
+                                    : _StackedControls(
+                                        reserve: _kStageMinHeight,
+                                        track: track,
+                                        player: player,
+                                        flexible: _Stage(
+                                          showLyrics: lyricsInStage,
+                                          track: track,
+                                          animate: player.isPlaying,
+                                        ),
+                                      ),
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
+                      if (wide)
+                        AnimatedContainer(
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          // Ширина панели — часть раскладки: Expanded получает
+                          // ровно остаток, и все центровки считаются от него.
+                          width: _customizeOpen ? kPlayerCustomizeWidth : 0,
+                          child: _customizeOpen
+                              ? ClipRect(
+                                  child: OverflowBox(
+                                    alignment: Alignment.centerRight,
+                                    minWidth: kPlayerCustomizeWidth,
+                                    maxWidth: kPlayerCustomizeWidth,
+                                    child: TweenAnimationBuilder<double>(
+                                      tween: Tween<double>(begin: 1, end: 0),
+                                      duration: const Duration(
+                                        milliseconds: 240,
+                                      ),
+                                      curve: Curves.easeOutCubic,
+                                      builder: (
+                                        BuildContext context,
+                                        double value,
+                                        Widget? child,
+                                      ) =>
+                                          FractionalTranslation(
+                                        translation: Offset(value, 0),
+                                        child: child,
+                                      ),
+                                      child: PlayerCustomizePanel(
+                                        onClose: () => setState(
+                                          () => _customizeOpen = false,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                )
+                              : null,
+                        ),
                     ],
                   ),
                 ),
@@ -826,10 +890,15 @@ String _lyricsTooltip(LyricsPlacement placement) => switch (placement) {
 };
 
 class _TopBar extends ConsumerWidget {
-  const _TopBar({required this.placement, required this.onToggleLyrics});
+  const _TopBar({
+    required this.placement,
+    required this.onToggleLyrics,
+    required this.onCustomize,
+  });
 
   final LyricsPlacement placement;
   final VoidCallback onToggleLyrics;
+  final VoidCallback onCustomize;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -895,6 +964,14 @@ class _TopBar extends ConsumerWidget {
             onPressed: () => ref
                 .read(settingsControllerProvider.notifier)
                 .setVisualizerEnabled(!visualizer),
+          ),
+          const SizedBox(width: AppLayout.playerItemGap),
+          // Настройка вида — здесь же, в шапке: не нужно уходить в общие
+          // настройки, чтобы поправить фон или Canvas прямо на экране.
+          _TopBarButton(
+            tooltip: 'Настроить экран',
+            icon: Icons.tune,
+            onPressed: onCustomize,
           ),
         ],
       ),
