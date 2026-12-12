@@ -274,10 +274,26 @@ class _NavIsland extends ConsumerWidget {
               _NavButton(
                 destination: d,
                 selected: ShellDestination.values.indexOf(d) == index,
-                onTap: () => selectShellDestination(
-                  ref,
-                  ShellDestination.values.indexOf(d),
-                ),
+                onTap: () {
+                  final int target = ShellDestination.values.indexOf(d);
+                  // Повторное нажатие по уже открытой вкладке не переключает
+                  // раздел. Если поверх раздела открыт подэкран (альбом,
+                  // исполнитель), это обычный возврат к корню вкладки; только
+                  // на самом корне «Поиска» жест просит фокус в поле ввода.
+                  if (target == index) {
+                    final NavigatorState? content =
+                        contentNavigatorKey.currentState;
+                    if (content != null && content.canPop()) {
+                      selectShellDestination(ref, target);
+                      return;
+                    }
+                    if (d == ShellDestination.search) {
+                      ref.read(searchFocusRequestProvider.notifier).request();
+                    }
+                    return;
+                  }
+                  selectShellDestination(ref, target);
+                },
               ),
             const SizedBox(width: 6),
             // «Настройки» есть и в самом низу панели библиотеки, поэтому при

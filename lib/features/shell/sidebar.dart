@@ -646,7 +646,24 @@ class _SidebarNavigation extends ConsumerWidget {
             label: destination.label,
             selected: destination.index == index,
             collapsed: collapsed,
-            onTap: () => selectShellDestination(ref, destination.index),
+            onTap: () {
+              // Та же логика, что у островка: повторное нажатие на открытую
+              // «Поиск» отдаёт фокус полю, но сначала закрывает подэкран,
+              // открытый поверх раздела.
+              if (destination.index == index) {
+                final NavigatorState? content =
+                    contentNavigatorKey.currentState;
+                if (content != null && content.canPop()) {
+                  selectShellDestination(ref, destination.index);
+                  return;
+                }
+                if (destination == ShellDestination.search) {
+                  ref.read(searchFocusRequestProvider.notifier).request();
+                }
+                return;
+              }
+              selectShellDestination(ref, destination.index);
+            },
           ),
         const SizedBox(height: 6),
         const Divider(height: 1, indent: _textInset, endIndent: _textInset),
