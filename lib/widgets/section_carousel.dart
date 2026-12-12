@@ -588,8 +588,11 @@ enum QuickTileSize {
   final double height;
 }
 
-/// Данные плитки. Обложки может не быть: у настроений и жанров источник отдаёт
-/// только название, поэтому такая плитка рисуется тональным градиентом.
+/// Данные плитки: обложка, подпись и действие.
+///
+/// [preferTall] помечает альбомы — из них выбирается высокая плитка. Если
+/// таких нет (только треки или рубрики), высокую получает плитка в середине
+/// первого ряда.
 @immutable
 class QuickTile {
   const QuickTile({
@@ -597,15 +600,32 @@ class QuickTile {
     required this.onTap,
     this.subtitle,
     this.imageUrl,
+    this.imageFallbacks = const <String>[],
     this.icon = Icons.auto_awesome_rounded,
     this.size = QuickTileSize.medium,
+    this.preferTall = false,
+    this.onPlay,
+    this.onSecondaryTap,
   });
 
   final String title;
   final String? subtitle;
   final String? imageUrl;
+
+  /// Запасные ссылки обложки (например, меньший класс превью YouTube).
+  final List<String> imageFallbacks;
   final IconData icon;
   final QuickTileSize size;
+
+  /// Плитка-кандидат на два ряда: у «Быстрого набора» так помечены альбомы.
+  final bool preferTall;
+
+  /// Запуск по круглой кнопке; `null` — кнопка не показывается.
+  final VoidCallback? onPlay;
+
+  /// Правая кнопка мыши — контекстное меню (у трека).
+  final void Function(Offset globalPosition)? onSecondaryTap;
+
   final VoidCallback onTap;
 }
 
@@ -616,9 +636,10 @@ class QuickTile {
 /// получался рваным, а высокая плитка могла оказаться рядом с такой же. Здесь
 /// сетка строится рядами. Высота ряда чередуется (средний → короткий), поэтому
 /// соседние ряды читаются как ритм, а не как случайные прямоугольники.
-/// Высокая плитка занимает два ряда и стоит в середине — у неё всегда есть
-/// соседи нормальной высоты слева и справа. Каждая колонка заканчивается на
-/// одной линии: ряд либо заполнен целиком, либо не показывается.
+/// Высокая плитка занимает два ряда и стоит ближе к середине первого ряда
+/// (у неё всегда есть соседи нормальной высоты слева и справа). Каждая
+/// колонка заканчивается на одной линии: ряд либо заполнен целиком, либо не
+/// показывается.
 class QuickTileGrid extends StatelessWidget {
   const QuickTileGrid({
     super.key,
@@ -634,7 +655,8 @@ class QuickTileGrid extends StatelessWidget {
   ///
   /// Перебираем колонки от естественного числа (по ширине) вниз и ряды от
   /// максимума вниз. Лучшим считается вариант, который показывает больше
-  /// плиток; при равенстве — более широкая колонка. Так на 1600 это 6×2,
+  /// плиток; при равенстве — вариант с большим числом рядов (мозаика, а не
+  /// одна полоса), затем с более широкой колонкой. Так на 1600 это 6×2,
   /// на 1280 — 5×2, на телефоне — 2×4.
   static ({int columns, int rows, bool tall, int shown})? _plan(
     double available,
@@ -648,39 +670,52 @@ class QuickTileGrid extends StatelessWidget {
       math.min(6, (available / (AppLayout.quickTileMinColumn + gap)).floor()),
     );
     final int maxRows = compact ? 4 : 2;
+    // Высокую плитку показываем, только если в сетке наберётся хотя бы пять
+    // клеток: иначе она была бы «чаще, чем раз в 4–5 плиток».
+    final bool wantTall = count >= 5;
 
     ({int columns, int rows, bool tall, int shown})? best;
     for (int columns = natural; columns >= 2; columns--) {
       for (int rows = maxRows; rows >= 1; rows--) {
-        final int noTall = columns * rows;
-        final bool canTall = rows >= 2;
-        final int withTall = canTall ? noTall - 1 : noTall;
+        final int cells = columns * rows;
         final int shown;
         final bool tall;
-        if (noTall == count) {
-          shown = noTall;
-          tall = false;
-        } else if (canTall && withTall <= count) {
-          // Высокая плитка съедает одну ячейку — показываем ровно столько,
-          // сколько влезает в полные ряды.
-          shown = withTall;
+        if (wantTall) {
+          if (rows < 2 || cells - 1 > count) continue;
+          shown = cells - 1;
           tall = true;
-        } else if (noTall < count) {
-          shown = noTall;
-          tall = false;
         } else {
-          continue;
+          if (cells > count) continue;
+          shown = cells;
+          tall = false;
         }
         final bool better =
             best == null ||
             shown > best.shown ||
-            (shown == best.shown && columns > best.columns) ||
+            (shown == best.shown && rows > best.rows) ||
             (shown == best.shown &&
-                columns == best.columns &&
-                rows < best.rows);
+                rows == best.rows &&
+                columns > best.columns);
         if (better) {
           best = (columns: columns, rows: rows, tall: tall, shown: shown);
         }
+      }
+    }
+    return best;
+  }
+
+  /// Колонка высокой плитки: ближайший к середине альбом первого ряда.
+  ///
+  /// Если альбомов в первом ряду нет (только треки), остаётся середина.
+  static int _tallColumn(List<QuickTile> used, int columns) {
+    final int center = columns ~/ 2;
+    int best = center;
+    bool found = false;
+    for (int i = 0; i < columns && i < used.length; i++) {
+      if (!used[i].preferTall) continue;
+      if (!found || (i - center).abs() < (best - center).abs()) {
+        best = i;
+        found = true;
       }
     }
     return best;
@@ -717,7 +752,7 @@ class QuickTileGrid extends StatelessWidget {
         final ({int columns, int rows, bool tall, int shown})? plan = _plan(
           available,
           tiles.length,
-          compact: context.isCompactLayout,
+          compact: context.isCompactLayout || available < 620,
         );
         if (plan == null) return const SizedBox.shrink();
 
@@ -734,10 +769,10 @@ class QuickTileGrid extends StatelessWidget {
         final List<QuickTile> used = tiles
             .take(plan.shown)
             .toList(growable: false);
-        final int tallColumn = plan.columns ~/ 2;
-        // Высокая — плитка, которая по порядку попала в среднюю колонку
-        // первого ряда. Порядок данных не меняем: ряд читается слева
-        // направо, просто одна клетка занимает два ряда.
+        final int tallColumn = plan.tall ? _tallColumn(used, plan.columns) : -1;
+        // Высокая — плитка из первого ряда. Если это альбом, он остаётся на
+        // своём месте и просто занимает два ряда: остальные плитки не
+        // переставляем, чередование треков и альбомов сохраняется.
         final int tallIndex = plan.tall ? tallColumn : -1;
         final List<QuickTile> normals = <QuickTile>[
           for (int i = 0; i < used.length; i++)
@@ -877,125 +912,154 @@ class _QuickTileCardState extends State<QuickTileCard> {
                 ),
             ],
           ),
-          child: Material(
-            color: scheme.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(AppLayout.radiusL),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: tile.onTap,
-              child: SizedBox(
-                height: tileHeight,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: <Widget>[
-                    if (hasImage)
-                      Artwork(url: tile.imageUrl, radius: BorderRadius.zero)
-                    else
-                      DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: tones,
-                          ),
-                        ),
-                      ),
-                    // Крупный глиф: у тональной плитки он и есть «обложка».
-                    if (!hasImage)
-                      Positioned(
-                        right: -6,
-                        bottom: -10,
-                        child: Icon(
-                          tile.icon,
-                          size: 82,
-                          color: Colors.white.withValues(alpha: 0.16),
-                        ),
-                      ),
-                    // Нижний скрим: белая подпись должна читаться и на светлой
-                    // пастели, и на обложке.
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: scrimHeight,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: <Color>[
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.30),
-                              Colors.black.withValues(alpha: 0.62),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    // Рамка на наведении — общая с карточками карусели.
-                    if (_hovered)
-                      Positioned.fill(
-                        child: IgnorePointer(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(
-                                AppLayout.radiusL,
-                              ),
-                              border: Border.all(
-                                color: Colors.white.withValues(alpha: 0.4),
-                                width: 1.5,
-                              ),
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // Правая кнопка — меню трека; у альбома колбэка нет.
+            onSecondaryTapUp: tile.onSecondaryTap == null
+                ? null
+                : (TapUpDetails details) =>
+                      tile.onSecondaryTap!(details.globalPosition),
+            child: Material(
+              color: scheme.surfaceContainerHigh,
+              borderRadius: BorderRadius.circular(AppLayout.radiusL),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: tile.onTap,
+                child: SizedBox(
+                  height: tileHeight,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      if (hasImage)
+                        Artwork(
+                          url: tile.imageUrl,
+                          fallbacks: tile.imageFallbacks,
+                          radius: BorderRadius.zero,
+                        )
+                      else
+                        DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topLeft,
+                              end: Alignment.bottomRight,
+                              colors: tones,
                             ),
                           ),
                         ),
-                      ),
-                    Positioned(
-                      left: 14,
-                      right: 12,
-                      bottom: 12,
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.center,
-                        children: <Widget>[
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: <Widget>[
-                                Text(
-                                  tile.title,
-                                  maxLines: tile.subtitle == null ? 2 : 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: text.titleMedium?.copyWith(
-                                    color: Colors.white,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                                if (tile.subtitle != null &&
-                                    tile.subtitle!.isNotEmpty) ...<Widget>[
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    tile.subtitle!,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: text.labelMedium?.copyWith(
-                                      color: Colors.white.withValues(
-                                        alpha: 0.78,
-                                      ),
-                                    ),
-                                  ),
-                                ],
+                      // Крупный глиф: у тональной плитки он и есть «обложка».
+                      if (!hasImage)
+                        Positioned(
+                          right: -6,
+                          bottom: -10,
+                          child: Icon(
+                            tile.icon,
+                            size: 82,
+                            color: Colors.white.withValues(alpha: 0.16),
+                          ),
+                        ),
+                      // Нижний скрим: белая подпись должна читаться и на светлой
+                      // пастели, и на обложке.
+                      Positioned(
+                        left: 0,
+                        right: 0,
+                        bottom: 0,
+                        height: scrimHeight,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: <Color>[
+                                Colors.transparent,
+                                Colors.black.withValues(alpha: 0.30),
+                                Colors.black.withValues(alpha: 0.62),
                               ],
                             ),
                           ),
-                          if (hasImage) ...<Widget>[
-                            const SizedBox(width: 8),
-                            _TileGlyph(icon: tile.icon),
-                          ],
-                        ],
+                        ),
                       ),
-                    ),
-                  ],
+                      // Рамка на наведении — общая с карточками карусели.
+                      if (_hovered)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(
+                                  AppLayout.radiusL,
+                                ),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.4),
+                                  width: 1.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      // Круглая кнопка Play у трека: появляется на наведении,
+                      // как `OverlayPlayButton` в ArchiveTune. На телефоне
+                      // плитка играет обычным нажатием, кнопка не нужна.
+                      if (tile.onPlay != null)
+                        Positioned.fill(
+                          child: IgnorePointer(
+                            ignoring: !_hovered,
+                            child: AnimatedOpacity(
+                              opacity: _hovered ? 1 : 0,
+                              duration: AppMotion.hoverFade.duration,
+                              curve: AppMotion.hoverFade.curve,
+                              child: Center(
+                                child: _QuickPlayBadge(onTap: tile.onPlay!),
+                              ),
+                            ),
+                          ),
+                        ),
+                      Positioned(
+                        left: 14,
+                        right: 12,
+                        bottom: 12,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: <Widget>[
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  Text(
+                                    tile.title,
+                                    maxLines: tile.subtitle == null ? 2 : 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: text.titleMedium?.copyWith(
+                                      color: Colors.white,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.2,
+                                    ),
+                                  ),
+                                  if (tile.subtitle != null &&
+                                      tile.subtitle!.isNotEmpty) ...<Widget>[
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      tile.subtitle!,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: text.labelMedium?.copyWith(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.78,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            if (hasImage) ...<Widget>[
+                              const SizedBox(width: 8),
+                              _TileGlyph(icon: tile.icon),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1022,6 +1086,48 @@ class _TileGlyph extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.all(7),
         child: Icon(icon, size: 18, color: Colors.white),
+      ),
+    );
+  }
+}
+
+/// Круглая кнопка Play на плите трека — как `OverlayPlayButton` у карточек:
+/// тональный круг, значок по центру, тень для отрыва от обложки.
+class _QuickPlayBadge extends StatelessWidget {
+  const _QuickPlayBadge({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final ColorScheme scheme = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: scheme.shadow.withValues(alpha: 0.35),
+            blurRadius: 18,
+            offset: const Offset(0, 6),
+          ),
+        ],
+      ),
+      child: Material(
+        color: scheme.primaryContainer,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: SizedBox(
+            width: 46,
+            height: 46,
+            child: Icon(
+              Icons.play_arrow_rounded,
+              size: 26,
+              color: scheme.onPrimaryContainer,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -1155,7 +1261,9 @@ class _SkeletonQuickTiles extends StatelessWidget {
                     (available / (AppLayout.quickTileMinColumn + gap)).floor(),
                   ),
                 );
-                final int rows = context.isCompactLayout ? 4 : 2;
+                final int rows = context.isCompactLayout || available < 620
+                    ? 4
+                    : 2;
                 final List<double> rowHeights = <double>[
                   for (int row = 0; row < rows; row++)
                     row.isEven

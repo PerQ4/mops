@@ -48,8 +48,9 @@ List<BrowseSection> curateHomeSections(List<BrowseSection> sections) {
 
 /// Верхние блоки главной, которые показываются отдельно от общей ленты.
 ///
-/// «Слушать снова» и «Быстрый выбор» вынимаются из ленты: иначе один и тот же
-/// раздел стоял бы дважды — отдельным блоком и обычной секцией.
+/// «Слушать снова» вынимается из ленты всегда, «Быстрый выбор» — только если
+/// в нём есть альбомы (их использует «Быстрый набор»). Иначе секция остаётся
+/// в ленте: терять её треки и плейлисты нельзя.
 class HomeTopBlocks {
   const HomeTopBlocks({
     this.listenAgain,
@@ -83,7 +84,12 @@ HomeTopBlocks splitHomeTop(List<BrowseSection> sections) {
         listenAgain = section;
         continue;
       }
-      if (quickPicks == null && _isQuickPicks(section.title)) {
+      if (quickPicks == null &&
+          _isQuickPicks(section.title) &&
+          _hasAlbum(section)) {
+        // «Быстрый набор» берёт из этой секции только альбомы. Если их нет,
+        // секцию не вынимаем: иначе треки/плейлисты пропали бы из ленты,
+        // а плиток из них не появилось.
         quickPicks = section;
         continue;
       }
@@ -133,6 +139,10 @@ const List<String> _quickPicksMarkers = <String>[
 
 bool _isListenAgain(String title) => _hasMarker(title, _listenAgainMarkers);
 bool _isQuickPicks(String title) => _hasMarker(title, _quickPicksMarkers);
+
+/// Есть ли в секции альбомы — только их «Быстрый набор» и умеет показывать.
+bool _hasAlbum(BrowseSection section) =>
+    section.items.any((BrowseItem item) => item is AlbumItem);
 
 bool _hasMarker(String title, List<String> markers) {
   final String lower = title.toLowerCase();
