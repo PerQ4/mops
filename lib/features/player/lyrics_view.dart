@@ -1898,7 +1898,13 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
                   widget.edgePadding,
                   160,
                 ),
-                child: Center(
+                child: Align(
+                  // В узком слоте (текст вместо очереди) колонку прижимаем к
+                  // левому краю: по центру она оставляла отступ слева, хотя
+                  // места в панели и так мало.
+                  alignment: widget.edgePadding == 0
+                      ? Alignment.centerLeft
+                      : Alignment.center,
                   // Ширину колонки ограничиваем: строка во весь экран — это уже
                   // не текст, а полоса, и читать её неудобно. В оригинале такой
                   // ширины просто не бывает — там телефон.
