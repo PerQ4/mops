@@ -92,6 +92,8 @@ class AppSettings {
   VisualizerStyle get visualizerStyle => appearance.visualizerStyle;
   bool get liveCoverEnabled => appearance.liveCoverEnabled;
   bool get canvasArtwork => appearance.canvasArtwork;
+  bool get showPlayerTimes => appearance.showPlayerTimes;
+  bool get showTrackQuality => appearance.showTrackQuality;
   bool get titleBarCentered => appearance.titleBarCentered;
   bool get titleBarMatchesBackground => appearance.titleBarMatchesBackground;
 
@@ -281,6 +283,8 @@ class AppSettings {
     VisualizerStyle? visualizerStyle,
     bool? liveCoverEnabled,
     bool? canvasArtwork,
+    bool? showPlayerTimes,
+    bool? showTrackQuality,
     bool? listeningStatsEnabled,
     bool? equalizerEnabled,
     List<double>? equalizerBands,
@@ -325,6 +329,8 @@ class AppSettings {
         visualizerStyle: visualizerStyle,
         liveCoverEnabled: liveCoverEnabled,
         canvasArtwork: canvasArtwork,
+        showPlayerTimes: showPlayerTimes,
+        showTrackQuality: showTrackQuality,
         titleBarCentered: titleBarCentered,
         titleBarMatchesBackground: titleBarMatchesBackground,
       ),
@@ -494,6 +500,8 @@ class AppSettings {
     // Новое поле — в конец: прежние ключи и их порядок остаются как были.
     'playerInfoAlignment',
     'canvasArtwork',
+    'showPlayerTimes',
+    'showTrackQuality',
   ];
 
   /// Плоский JSON: домены пишут свои ключи, здесь они только упорядочиваются.

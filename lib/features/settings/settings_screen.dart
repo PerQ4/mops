@@ -325,6 +325,15 @@ class SettingsScreen extends ConsumerWidget {
                     settings,
                   ),
                 ),
+                SettingsSwitchRow(
+                  icon: Icons.timer_outlined,
+                  title: 'Показывать времена',
+                  subtitle: settings.showPlayerTimes
+                      ? 'Подписи времени под полосой перемотки'
+                      : 'Полоса без чисел — экран чище, перемотка работает',
+                  value: settings.showPlayerTimes,
+                  onChanged: controller.setShowPlayerTimes,
+                ),
                 // Текст — часть плеера, но не окна: строка стоит до пунктов,
                 // которые настраивают саму Windows-рамку.
                 SettingsRow(
@@ -336,6 +345,15 @@ class SettingsScreen extends ConsumerWidget {
                     controller,
                     settings,
                   ),
+                ),
+                SettingsSwitchRow(
+                  icon: Icons.high_quality_outlined,
+                  title: 'Кодек и качество',
+                  subtitle: settings.showTrackQuality
+                      ? 'Бейдж кодека рядом с исполнителем'
+                      : 'Бейдж скрыт — остаются название и исполнитель',
+                  value: settings.showTrackQuality,
+                  onChanged: controller.setShowTrackQuality,
                 ),
                 SettingsSwitchRow(
                   icon: Icons.web_asset,

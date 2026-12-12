@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/theme/seed_colors.dart';
 import '../../data/local/app_settings.dart';
 import '../../data/models/models.dart';
 import '../../state/player_controller.dart';
@@ -129,7 +130,10 @@ class PlayerCustomizePanel extends ConsumerWidget {
                           _SliderRow(
                             title: 'Сила размытия',
                             value: settings.blurRadius.clamp(0, _blurMax),
+                            min: 0,
                             max: _blurMax,
+                            divisions: _blurMax.round(),
+                            valueText: settings.blurRadius.round().toString(),
                             onChanged: (double value) => ref
                                 .read(settingsControllerProvider.notifier)
                                 .setBlurRadius(value),
@@ -177,6 +181,117 @@ class PlayerCustomizePanel extends ConsumerWidget {
                       ],
                     ),
                     _Section(
+                      title: 'Полосы и ручки',
+                      children: <Widget>[
+                        _TapRow(
+                          title: 'Полоса перемотки',
+                          value: settings.progressBarStyle.label,
+                          onTap: () => _pickProgressStyle(
+                            context,
+                            ref,
+                            volume: false,
+                            current: settings.progressBarStyle,
+                          ),
+                        ),
+                        _TapRow(
+                          title: 'Ползунок громкости',
+                          value: settings.volumeSliderStyle.label,
+                          onTap: () => _pickProgressStyle(
+                            context,
+                            ref,
+                            volume: true,
+                            current: settings.volumeSliderStyle,
+                          ),
+                        ),
+                        _SwitchRow(
+                          title: 'Показывать времена',
+                          subtitle: 'Подписи времени под полосой перемотки',
+                          value: settings.showPlayerTimes,
+                          onChanged: (bool value) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .setShowPlayerTimes(value),
+                        ),
+                      ],
+                    ),
+                    if (settings.liveCoverEnabled)
+                      _Section(
+                        title: 'Живая обложка',
+                        children: <Widget>[
+                          _SliderRow(
+                            title: 'Скорость течения',
+                            value: settings.liquidSpeed,
+                            min: 0.2,
+                            max: 3,
+                            divisions: 28,
+                            valueText:
+                                '${settings.liquidSpeed.toStringAsFixed(1)}×',
+                            onChanged: (double value) => ref
+                                .read(settingsControllerProvider.notifier)
+                                .setLiquidSpeed(value),
+                          ),
+                          _SliderRow(
+                            title: 'Масштаб пятен',
+                            value: settings.liquidScale,
+                            min: 0.5,
+                            max: 2.5,
+                            divisions: 20,
+                            valueText:
+                                '${settings.liquidScale.toStringAsFixed(1)}×',
+                            onChanged: (double value) => ref
+                                .read(settingsControllerProvider.notifier)
+                                .setLiquidScale(value),
+                          ),
+                          _SliderRow(
+                            title: 'Насыщенность цвета',
+                            value: settings.liquidSaturation,
+                            min: 0,
+                            max: 1.5,
+                            divisions: 30,
+                            valueText:
+                                '${(settings.liquidSaturation * 100).round()}%',
+                            onChanged: (double value) => ref
+                                .read(settingsControllerProvider.notifier)
+                                .setLiquidSaturation(value),
+                          ),
+                          _ChoiceSegment<LiquidColorSource>(
+                            values: LiquidColorSource.values,
+                            selected: settings.liquidColorSource,
+                            label: (LiquidColorSource v) =>
+                                v == LiquidColorSource.theme
+                                    ? 'Тема'
+                                    : 'Обложка',
+                            onSelected: (LiquidColorSource v) => ref
+                                .read(settingsControllerProvider.notifier)
+                                .setLiquidColorSource(v),
+                          ),
+                        ],
+                      ),
+                    _Section(
+                      title: 'Цвет и палитра',
+                      children: <Widget>[
+                        _ChoiceSegment<ColorSource>(
+                          values: ColorSource.values,
+                          selected: settings.colorSource,
+                          label: (ColorSource v) => v == ColorSource.seed
+                              ? 'Из темы'
+                              : 'Из обложки',
+                          onSelected: (ColorSource v) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .setColorSource(v),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                          child: Text(
+                            'Из обложки — палитра подстраивается под трек. '
+                            'Из темы — цвета приложения не меняются.',
+                            style: theme.textTheme.bodySmall?.copyWith(
+                              color: scheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    _Section(
                       title: 'Подпись трека',
                       children: <Widget>[
                         _ChoiceSegment<PlayerInfoAlignment>(
@@ -186,6 +301,14 @@ class PlayerCustomizePanel extends ConsumerWidget {
                           onSelected: (PlayerInfoAlignment v) => ref
                               .read(settingsControllerProvider.notifier)
                               .setPlayerInfoAlignment(v),
+                        ),
+                        _SwitchRow(
+                          title: 'Показывать кодек и качество',
+                          subtitle: 'Бейдж WEBM рядом с исполнителем',
+                          value: settings.showTrackQuality,
+                          onChanged: (bool value) => ref
+                              .read(settingsControllerProvider.notifier)
+                              .setShowTrackQuality(value),
                         ),
                       ],
                     ),
@@ -213,6 +336,65 @@ class PlayerCustomizePanel extends ConsumerWidget {
                             ),
                           ),
                         ),
+                        if (settings.lyricsPlacement != LyricsPlacement.off)
+                          ...<Widget>[
+                            _ChoiceSegment<LyricsMode>(
+                              values: LyricsMode.values,
+                              selected: settings.lyricsMode,
+                              label: (LyricsMode v) => switch (v) {
+                                LyricsMode.classic => 'Классика',
+                                LyricsMode.v2 => 'V2',
+                                LyricsMode.enhanced => 'Enhanced',
+                              },
+                              onSelected: (LyricsMode v) => ref
+                                  .read(settingsControllerProvider.notifier)
+                                  .setLyricsMode(v),
+                            ),
+                            _SwitchRow(
+                              title: 'Автопрокрутка',
+                              subtitle: 'Список сам следует за поющейся строкой',
+                              value: settings.lyricsAutoScroll,
+                              onChanged: (bool value) => ref
+                                  .read(settingsControllerProvider.notifier)
+                                  .setLyricsAutoScroll(value),
+                            ),
+                            _SliderRow(
+                              title: 'Масштаб активной строки',
+                              value: settings.effectiveLyricsActiveLineScale,
+                              min: 0.8,
+                              max: 1.6,
+                              divisions: 16,
+                              valueText:
+                                  '${(settings.effectiveLyricsActiveLineScale * 100).round()}%',
+                              onChanged: (double value) => ref
+                                  .read(settingsControllerProvider.notifier)
+                                  .setLyricsActiveLineScale(value),
+                            ),
+                            _SliderRow(
+                              title: 'Прозрачность неактивных строк',
+                              value: settings.lyricsInactiveOpacity,
+                              min: 0.2,
+                              max: 1,
+                              divisions: 16,
+                              valueText:
+                                  '${(settings.lyricsInactiveOpacity * 100).round()}%',
+                              onChanged: (double value) => ref
+                                  .read(settingsControllerProvider.notifier)
+                                  .setLyricsInactiveOpacity(value),
+                            ),
+                            _ChoiceSegment<LyricsColumnWidth>(
+                              values: LyricsColumnWidth.values,
+                              selected: settings.lyricsColumnWidth,
+                              label: (LyricsColumnWidth v) => switch (v) {
+                                LyricsColumnWidth.narrow => 'Узкая',
+                                LyricsColumnWidth.normal => 'Обычная',
+                                LyricsColumnWidth.full => 'Широкая',
+                              },
+                              onSelected: (LyricsColumnWidth v) => ref
+                                  .read(settingsControllerProvider.notifier)
+                                  .setLyricsColumnWidth(v),
+                            ),
+                          ],
                       ],
                     ),
                   ],
@@ -244,6 +426,8 @@ class PlayerCustomizePanel extends ConsumerWidget {
       bool canvas,
       bool visualizer,
       LyricsPlacement lyrics,
+      bool showTimes,
+      bool showQuality,
     ) =>
         s.playerBackgroundStyle == background &&
         s.disableBlur == !blur &&
@@ -252,17 +436,24 @@ class PlayerCustomizePanel extends ConsumerWidget {
         s.canvasArtwork == canvas &&
         s.visualizerEnabled == visualizer &&
         s.visualizerStyle == VisualizerStyle.halo &&
-        s.lyricsPlacement == lyrics;
+        s.lyricsPlacement == lyrics &&
+        s.showPlayerTimes == showTimes &&
+        s.showTrackQuality == showQuality;
 
     if (matches(
-      _PlayerPreset.archiveTune,
-      PlayerBackgroundStyle.gradient,
-      true,
-      false,
-      true,
-      false,
-      LyricsPlacement.off,
-    )) {
+          _PlayerPreset.archiveTune,
+          PlayerBackgroundStyle.gradient,
+          true,
+          false,
+          true,
+          false,
+          LyricsPlacement.off,
+          true,
+          true,
+        ) &&
+        s.progressBarStyle == ProgressBarStyle.standard &&
+        s.lyricsAutoScroll &&
+        s.lyricsColumnWidth == LyricsColumnWidth.normal) {
       return _PlayerPreset.archiveTune;
     }
     if (matches(
@@ -273,18 +464,35 @@ class PlayerCustomizePanel extends ConsumerWidget {
       false,
       false,
       LyricsPlacement.off,
+      false,
+      false,
     )) {
       return _PlayerPreset.minimal;
     }
     if (matches(
-      _PlayerPreset.defaults,
-      PlayerBackgroundStyle.gradient,
-      true,
-      false,
-      false,
-      false,
-      LyricsPlacement.off,
-    )) {
+          _PlayerPreset.defaults,
+          PlayerBackgroundStyle.gradient,
+          true,
+          false,
+          false,
+          false,
+          LyricsPlacement.off,
+          true,
+          true,
+        ) &&
+        s.progressBarStyle == ProgressBarStyle.standard &&
+        s.volumeSliderStyle == ProgressBarStyle.standard &&
+        s.colorSource == ColorSource.seed &&
+        s.liquidSpeed == 1 &&
+        s.liquidScale == 1 &&
+        s.liquidSaturation == 1 &&
+        s.liquidColorSource == LiquidColorSource.artwork &&
+        s.lyricsMode == LyricsMode.classic &&
+        s.lyricsAutoScroll &&
+        s.lyricsActiveLineScale == 0 &&
+        s.lyricsInactiveOpacity == 1 &&
+        s.lyricsColumnWidth == LyricsColumnWidth.normal &&
+        s.playerInfoAlignment == PlayerInfoAlignment.center) {
       return _PlayerPreset.defaults;
     }
     return null;
@@ -304,6 +512,11 @@ class PlayerCustomizePanel extends ConsumerWidget {
         visualizer: false,
         visualizerStyle: VisualizerStyle.halo,
         lyrics: LyricsPlacement.off,
+        progressBarStyle: ProgressBarStyle.standard,
+        showPlayerTimes: true,
+        showTrackQuality: true,
+        lyricsAutoScroll: true,
+        lyricsColumnWidth: LyricsColumnWidth.normal,
       ),
       _PlayerPreset.minimal => controller.setPlayerLook(
         background: PlayerBackgroundStyle.coloring,
@@ -314,6 +527,8 @@ class PlayerCustomizePanel extends ConsumerWidget {
         visualizer: false,
         visualizerStyle: VisualizerStyle.halo,
         lyrics: LyricsPlacement.off,
+        showPlayerTimes: false,
+        showTrackQuality: false,
       ),
       _PlayerPreset.defaults => controller.setPlayerLook(
         background: PlayerBackgroundStyle.gradient,
@@ -324,6 +539,21 @@ class PlayerCustomizePanel extends ConsumerWidget {
         visualizer: false,
         visualizerStyle: VisualizerStyle.halo,
         lyrics: LyricsPlacement.off,
+        progressBarStyle: ProgressBarStyle.standard,
+        volumeSliderStyle: ProgressBarStyle.standard,
+        showPlayerTimes: true,
+        showTrackQuality: true,
+        colorSource: ColorSource.seed,
+        liquidSpeed: 1,
+        liquidScale: 1,
+        liquidSaturation: 1,
+        liquidColorSource: LiquidColorSource.artwork,
+        lyricsMode: LyricsMode.classic,
+        lyricsAutoScroll: true,
+        lyricsActiveLineScale: 0,
+        lyricsInactiveOpacity: 1,
+        lyricsColumnWidth: LyricsColumnWidth.normal,
+        playerInfoAlignment: PlayerInfoAlignment.center,
       ),
     };
   }
@@ -364,6 +594,48 @@ class PlayerCustomizePanel extends ConsumerWidget {
       await ref
           .read(settingsControllerProvider.notifier)
           .setPlayerBackgroundStyle(result);
+    }
+  }
+
+  static Future<void> _pickProgressStyle(
+    BuildContext context,
+    WidgetRef ref, {
+    required bool volume,
+    required ProgressBarStyle current,
+  }) async {
+    final ProgressBarStyle? result = await showDialog<ProgressBarStyle>(
+      context: context,
+      builder: (BuildContext context) => SimpleDialog(
+        title: Text(volume ? 'Ползунок громкости' : 'Полоса перемотки'),
+        children: <Widget>[
+          RadioGroup<ProgressBarStyle>(
+            groupValue: current,
+            onChanged: (ProgressBarStyle? value) {
+              if (value != null) Navigator.of(context).pop(value);
+            },
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                for (final ProgressBarStyle style in ProgressBarStyle.values)
+                  RadioListTile<ProgressBarStyle>(
+                    value: style,
+                    title: Text(style.label),
+                    subtitle: Text(style.description),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+    if (result == null) return;
+    final SettingsController controller = ref.read(
+      settingsControllerProvider.notifier,
+    );
+    if (volume) {
+      await controller.setVolumeSliderStyle(result);
+    } else {
+      await controller.setProgressBarStyle(result);
     }
   }
 }
@@ -567,13 +839,19 @@ class _SliderRow extends StatelessWidget {
   const _SliderRow({
     required this.title,
     required this.value,
+    required this.min,
     required this.max,
+    required this.divisions,
+    required this.valueText,
     required this.onChanged,
   });
 
   final String title;
   final double value;
+  final double min;
   final double max;
+  final int divisions;
+  final String valueText;
   final ValueChanged<double> onChanged;
 
   @override
@@ -588,7 +866,7 @@ class _SliderRow extends StatelessWidget {
             children: <Widget>[
               Expanded(child: Text(title, style: theme.textTheme.bodyMedium)),
               Text(
-                value.round().toString(),
+                valueText,
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
                 ),
@@ -596,9 +874,10 @@ class _SliderRow extends StatelessWidget {
             ],
           ),
           Slider(
-            value: value,
+            value: value.clamp(min, max),
+            min: min,
             max: max,
-            divisions: max.round(),
+            divisions: divisions,
             onChanged: onChanged,
           ),
         ],

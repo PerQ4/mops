@@ -1062,6 +1062,11 @@ class _InfoRow extends ConsumerWidget {
       ),
     );
     final bool byLeft = align == PlayerInfoAlignment.left;
+    final bool showQuality = ref.watch(
+      settingsControllerProvider.select(
+        (AppSettings s) => s.showTrackQuality,
+      ),
+    );
 
     // Кнопки действий одной группой: слева от названия стоит такая же по
     // ширине пустая полоса, поэтому центр заголовка совпадает с центром блока,
@@ -1177,8 +1182,10 @@ class _InfoRow extends ConsumerWidget {
                                   AppRoutes.artistFromMenu(context, artist.id!),
                             ),
                     ),
-                    const SizedBox(width: AppLayout.playerItemGap),
-                    QualityBadge(player: player),
+                    if (showQuality) ...<Widget>[
+                      const SizedBox(width: AppLayout.playerItemGap),
+                      QualityBadge(player: player),
+                    ],
                   ],
                 ),
               ],

@@ -396,6 +396,21 @@ class SettingsController extends Notifier<AppSettings> {
     required bool visualizer,
     required VisualizerStyle visualizerStyle,
     required LyricsPlacement lyrics,
+    ProgressBarStyle? progressBarStyle,
+    ProgressBarStyle? volumeSliderStyle,
+    bool? showPlayerTimes,
+    bool? showTrackQuality,
+    ColorSource? colorSource,
+    double? liquidSpeed,
+    double? liquidScale,
+    double? liquidSaturation,
+    LiquidColorSource? liquidColorSource,
+    LyricsMode? lyricsMode,
+    bool? lyricsAutoScroll,
+    double? lyricsActiveLineScale,
+    double? lyricsInactiveOpacity,
+    LyricsColumnWidth? lyricsColumnWidth,
+    PlayerInfoAlignment? playerInfoAlignment,
   }) =>
       update(
         (AppSettings s) => s.copyWith(
@@ -410,8 +425,31 @@ class SettingsController extends Notifier<AppSettings> {
           lyricsPlacementLast: lyrics == LyricsPlacement.off
               ? s.lyricsPlacementLast
               : lyrics,
+          progressBarStyle: progressBarStyle,
+          volumeSliderStyle: volumeSliderStyle,
+          showPlayerTimes: showPlayerTimes,
+          showTrackQuality: showTrackQuality,
+          colorSource: colorSource,
+          liquidSpeed: liquidSpeed,
+          liquidScale: liquidScale,
+          liquidSaturation: liquidSaturation,
+          liquidColorSource: liquidColorSource,
+          lyricsMode: lyricsMode,
+          lyricsAutoScroll: lyricsAutoScroll,
+          lyricsActiveLineScale: lyricsActiveLineScale,
+          lyricsInactiveOpacity: lyricsInactiveOpacity,
+          lyricsColumnWidth: lyricsColumnWidth,
+          playerInfoAlignment: playerInfoAlignment,
         ),
       );
+
+  /// Показывать времена под полосой перемотки.
+  Future<void> setShowPlayerTimes(bool value) =>
+      update((AppSettings s) => s.copyWith(showPlayerTimes: value));
+
+  /// Показывать бейдж кодека и качества у названия трека.
+  Future<void> setShowTrackQuality(bool value) =>
+      update((AppSettings s) => s.copyWith(showTrackQuality: value));
 
   /// Запись статистики прослушиваний (задача 8.1). Выключение не стирает уже
   /// собранное — стереть можно на экране статистики.

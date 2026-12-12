@@ -101,6 +101,11 @@ class _PlayerSeekBarState extends ConsumerState<PlayerSeekBar> {
         (AppSettings s) => s.progressBarStyle,
       ),
     );
+    final bool showTimes = ref.watch(
+      settingsControllerProvider.select(
+        (AppSettings s) => s.showPlayerTimes,
+      ),
+    );
     final TextStyle? label = Theme.of(context).textTheme.labelMedium?.copyWith(
           color: scheme.onSurfaceVariant,
           fontFeatures: const <FontFeature>[FontFeature.tabularFigures()],
@@ -156,19 +161,20 @@ class _PlayerSeekBarState extends ConsumerState<PlayerSeekBar> {
                   },
                 ),
         ),
-        Padding(
-          // Подписи времени стоят ровно под краями дорожки: тот же отступ,
-          // без прежних «+4», иначе левое и правое числа не совпадали с
-          // полосой.
-          padding: const EdgeInsets.symmetric(horizontal: sidePad),
-          child: Row(
-            children: <Widget>[
-              Text(formatDurationClock(shown), style: label),
-              const Spacer(),
-              Text(formatDurationClock(duration), style: label),
-            ],
+        if (showTimes)
+          Padding(
+            // Подписи времени стоят ровно под краями дорожки: тот же отступ,
+            // без прежних «+4», иначе левое и правое числа не совпадали с
+            // полосой.
+            padding: const EdgeInsets.symmetric(horizontal: sidePad),
+            child: Row(
+              children: <Widget>[
+                Text(formatDurationClock(shown), style: label),
+                const Spacer(),
+                Text(formatDurationClock(duration), style: label),
+              ],
+            ),
           ),
-        ),
       ],
     );
   }

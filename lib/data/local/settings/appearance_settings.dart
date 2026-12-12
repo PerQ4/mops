@@ -223,6 +223,10 @@ class AppearanceSettings {
     // Canvas выключен по умолчанию: он грузит видео из сети, и без настройки
     // вид плеера должен остаться прежним, пиксель в пиксель.
     this.canvasArtwork = false,
+    // Времена и кодек — часть прежнего вида: выключают их осознанно, чтобы
+    // экран стал чище.
+    this.showPlayerTimes = true,
+    this.showTrackQuality = true,
     this.titleBarCentered = true,
     this.titleBarMatchesBackground = false,
   });
@@ -335,6 +339,15 @@ class AppearanceSettings {
   /// встроенный браузер (WebView2), без настройки плеер работает как раньше.
   final bool canvasArtwork;
 
+  /// Показывать времена под полосой перемотки.
+  ///
+  /// Выключение убирает обе подписи (`0:00` и `3:33`) — экран становится
+  /// чище, сама полоса и перетаскивание остаются.
+  final bool showPlayerTimes;
+
+  /// Показывать бейдж кодека и качества рядом с исполнителем.
+  final bool showTrackQuality;
+
   /// Заголовок окна по центру (иначе — слева, у логотипа). Только Windows.
   final bool titleBarCentered;
 
@@ -377,6 +390,8 @@ class AppearanceSettings {
     VisualizerStyle? visualizerStyle,
     bool? liveCoverEnabled,
     bool? canvasArtwork,
+    bool? showPlayerTimes,
+    bool? showTrackQuality,
     bool? titleBarCentered,
     bool? titleBarMatchesBackground,
   }) {
@@ -411,6 +426,8 @@ class AppearanceSettings {
       visualizerStyle: visualizerStyle ?? this.visualizerStyle,
       liveCoverEnabled: liveCoverEnabled ?? this.liveCoverEnabled,
       canvasArtwork: canvasArtwork ?? this.canvasArtwork,
+      showPlayerTimes: showPlayerTimes ?? this.showPlayerTimes,
+      showTrackQuality: showTrackQuality ?? this.showTrackQuality,
       titleBarCentered: titleBarCentered ?? this.titleBarCentered,
       titleBarMatchesBackground:
           titleBarMatchesBackground ?? this.titleBarMatchesBackground,
@@ -445,6 +462,8 @@ class AppearanceSettings {
     'visualizerStyle': visualizerStyle.name,
     'liveCoverEnabled': liveCoverEnabled,
     'canvasArtwork': canvasArtwork,
+    'showPlayerTimes': showPlayerTimes,
+    'showTrackQuality': showTrackQuality,
     'titleBarCentered': titleBarCentered,
     'titleBarMatchesBackground': titleBarMatchesBackground,
   };
@@ -522,6 +541,8 @@ class AppearanceSettings {
       ),
       liveCoverEnabled: readBool(json['liveCoverEnabled'], false),
       canvasArtwork: readBool(json['canvasArtwork'], false),
+      showPlayerTimes: readBool(json['showPlayerTimes'], true),
+      showTrackQuality: readBool(json['showTrackQuality'], true),
       titleBarCentered: readBool(json['titleBarCentered'], true),
       titleBarMatchesBackground: readBool(
         json['titleBarMatchesBackground'],
