@@ -20,6 +20,7 @@ import '../../widgets/liquid_backdrop.dart';
 import '../../widgets/live_cover.dart';
 import '../../widgets/spectrum_visualizer.dart';
 import '../../widgets/track_menu.dart';
+import 'canvas_artwork.dart';
 import 'equalizer.dart';
 import 'lyrics_view.dart';
 import 'media_info.dart';
@@ -44,13 +45,19 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
   @override
   Widget build(BuildContext context) {
     final PlayerUiState player = ref.watch(playerControllerProvider);
-    // Показ текста — ОБЩАЯ настройка для всех экранов, а не своё состояние
-    // этого экрана: переключил здесь — текст показан и в панели, и в островке.
-    final bool showLyrics = ref.watch(
-      settingsControllerProvider.select(
-        (AppSettings s) => s.showLyricsInPlayer,
-      ),
+    // Где показывать текст — ОБЩАЯ настройка для всех экранов, а не своё
+    // состояние этого экрана: переключил здесь — текст показан и в панели, и в
+    // островке.
+    final LyricsPlacement placement = ref.watch(
+      settingsControllerProvider.select((AppSettings s) => s.lyricsPlacement),
     );
+    // В широкой раскладке у текста два возможных места: место обложки слева и
+    // место очереди справа. В телефонной раскладке очереди нет вовсе, поэтому
+    // оба включённых варианта занимают место обложки.
+    final bool wide = context.isExpandedLayout;
+    final bool lyricsInStage = placement == LyricsPlacement.artwork ||
+        (placement == LyricsPlacement.queue && !wide);
+    final bool lyricsInQueue = placement == LyricsPlacement.queue && wide;
     final Track? track = player.current;
     final ColorScheme scheme = Theme.of(context).colorScheme;
     // Стиль фона полноэкранного плеера — из настроек (как PlayerBackgroundStyle
@@ -89,23 +96,23 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                   child: Column(
                     children: <Widget>[
                       _TopBar(
-                        showLyrics: showLyrics,
+                        placement: placement,
                         onToggleLyrics: () => ref
                             .read(settingsControllerProvider.notifier)
-                            .setShowLyrics(!showLyrics),
+                            .toggleLyricsPlacement(),
                       ),
                       // На широком экране раскладка двухколоночная: обложка
                       // слева, управление справа. Вертикальная «телефонная»
                       // колонка на десктопе растягивала обложку на пол-экрана
                       // и оставляла пустоту по бокам.
                       Expanded(
-                        child: context.isExpandedLayout
+                        child: wide
                             ? Row(
                                 children: <Widget>[
                                   Expanded(
                                     flex: 5,
                                     child: _Stage(
-                                      showLyrics: showLyrics,
+                                      showLyrics: lyricsInStage,
                                       track: track,
                                       animate: player.isPlaying,
                                     ),
@@ -120,14 +127,23 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                     // внешнего отступа здесь нет: иначе
                                     // справа он удвоился бы.
                                     child: _StackedControls(
-                                      reserve: _kQueueMinHeight,
+                                      reserve: lyricsInQueue
+                                          ? _kLyricsPanelMinHeight
+                                          : _kQueueMinHeight,
                                       track: track,
                                       player: player,
-                                      flexible: const QueueList(
-                                        showHeader: false,
-                                        showCurrent: false,
-                                        showCarousel: false,
-                                      ),
+                                      flexible: lyricsInQueue
+                                          ? LyricsView(
+                                              key: ValueKey<String>(
+                                                'stage-lyrics-${track.id}',
+                                              ),
+                                              videoId: track.id,
+                                            )
+                                          : const QueueList(
+                                              showHeader: false,
+                                              showCurrent: false,
+                                              showCarousel: false,
+                                            ),
                                     ),
                                   ),
                                 ],
@@ -137,7 +153,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
                                 track: track,
                                 player: player,
                                 flexible: _Stage(
-                                  showLyrics: showLyrics,
+                                  showLyrics: lyricsInStage,
                                   track: track,
                                   animate: player.isPlaying,
                                 ),
@@ -158,6 +174,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> {
 /// «далее» (72): меньше — и очередь вырождается в обрезанную полоску под
 /// блоком управления (именно это и было на снимке).
 const double _kQueueMinHeight = 184;
+
+/// Минимальная высота текста на месте очереди в широкой раскладке: шапка
+/// текста и хотя бы три строки — иначе список выглядит обрезанным.
+const double _kLyricsPanelMinHeight = 220;
 
 /// Минимальная высота верхней части в телефонной раскладке (обложка или
 /// текст). Ниже неё управление начинает прокручиваться, но колонка не
@@ -228,8 +248,10 @@ class _StackedControls extends StatelessWidget {
         // Управлению — всё, что осталось после минимума верхней части.
         // На сверхнизком окне лимит доходит до нуля, но колонка не выходит
         // за границы: очередь всё равно получает свой минимум.
-        final double controlsMax =
-            (constraints.maxHeight - reserve).clamp(0.0, double.infinity);
+        final double controlsMax = (constraints.maxHeight - reserve).clamp(
+          0.0,
+          double.infinity,
+        );
         return Column(
           children: <Widget>[
             Expanded(child: flexible),
@@ -289,10 +311,7 @@ class _Controls extends StatelessWidget {
         // зазор между ней и транспортом — общий межгрупповой шаг, а не шаг
         // внутри группы: иначе полоса громкости прилипает к кнопкам.
         const SizedBox(height: AppLayout.playerGroupGap),
-        const Padding(
-          padding: side,
-          child: PlayerVolumeControl(),
-        ),
+        const Padding(padding: side, child: PlayerVolumeControl()),
         const SizedBox(height: AppLayout.playerItemGap),
       ],
     );
@@ -475,9 +494,8 @@ class _GradientBackdrop extends StatelessWidget {
     // Подложка поверх градиента — как чёрная 0.18 в ArchiveTune. На светлой
     // теме чёрная затемнила бы светлые контейнеры и испортила контраст с
     // тёмным текстом, поэтому там подложка того же назначения, но светлая.
-    final Color scrim = scheme.brightness == Brightness.dark
-        ? Colors.black
-        : scheme.surface;
+    final Color scrim =
+        scheme.brightness == Brightness.dark ? Colors.black : scheme.surface;
 
     return Stack(
       fit: StackFit.expand,
@@ -565,9 +583,8 @@ class _ColoringBackdrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color scrim = scheme.brightness == Brightness.dark
-        ? Colors.black
-        : scheme.surface;
+    final Color scrim =
+        scheme.brightness == Brightness.dark ? Colors.black : scheme.surface;
     return Stack(
       fit: StackFit.expand,
       children: <Widget>[
@@ -670,8 +687,8 @@ class _ArtworkStage extends StatelessWidget {
                 return AnimatedBuilder(
                   animation: halo,
                   builder: (BuildContext context, Widget? child) {
-                    final bool noData = halo.availability ==
-                        AudioLevelAvailability.unavailable;
+                    final bool noData =
+                        halo.availability == AudioLevelAvailability.unavailable;
                     // Подпись занимает место под обложкой: без вычета её высоты
                     // колонка переполнила бы отведённую высоту на низком окне.
                     final double limit = noData
@@ -728,8 +745,7 @@ class _ArtworkStage extends StatelessWidget {
       ),
       child: Artwork(
         url: variants.isEmpty ? null : variants.first,
-        fallbacks:
-            variants.length > 1 ? variants.sublist(1) : const <String>[],
+        fallbacks: variants.length > 1 ? variants.sublist(1) : const <String>[],
         // Общий тег с миниатюрой островка: обложка перелетает и растёт
         // из мини-плеера в полный экран (и обратно).
         heroTag: kPlayerArtworkHeroTag,
@@ -748,13 +764,28 @@ class _ArtworkStage extends StatelessWidget {
         child: artwork,
       );
     }
+    // Canvas — анимированная обложка. Он заменяет саму картинку, поэтому
+    // стоит снаружи живой обложки: включённый Canvas вытесняет её, а не
+    // наоборот. Кольцо прогресса и гало живут ещё снаружи и остаются вокруг
+    // той же квадратной области.
+    // Canvas — анимированная обложка. Он заменяет саму картинку, поэтому
+    // стоит снаружи живой обложки: включённый Canvas вытесняет её, а не
+    // наоборот. Кольцо прогресса и гало живут ещё снаружи и остаются вокруг
+    // той же квадратной области.
+    artwork = CanvasArtwork(
+      videoId: track.id,
+      title: track.title,
+      artist: track.artistLine,
+      cover: artwork,
+      radius: BorderRadius.circular(_kArtworkRadius),
+      playing: animate,
+    );
     if (monitor == null) {
       return SizedBox(width: side, height: side, child: artwork);
     }
     // Цвета гало — из темы: когда в настройках выбрана палитра «из обложки», это
     // те же цвета, что у фона, а лишний разбор обложки ради кольца не нужен.
-    final List<Color> colors =
-        _backdropColors(Theme.of(context).colorScheme);
+    final List<Color> colors = _backdropColors(Theme.of(context).colorScheme);
     // На очень узком окне зазор может не поместиться — тогда обложка просто
     // занимает весь квадрат, а гало рисуется поверх края.
     final double inner = (side - 2 * _kHaloInset).clamp(0.0, side);
@@ -779,26 +810,34 @@ class _ArtworkStage extends StatelessWidget {
   }
 }
 
-class _TopBar extends ConsumerWidget {
-  const _TopBar({
-    required this.showLyrics,
-    required this.onToggleLyrics,
-  });
+/// Иконка кнопки текста: у каждого места показа своя.
+IconData _lyricsIcon(LyricsPlacement placement) => switch (placement) {
+  LyricsPlacement.off => Icons.lyrics_outlined,
+  LyricsPlacement.queue => Icons.lyrics,
+  LyricsPlacement.artwork => Icons.art_track,
+};
 
-  final bool showLyrics;
+/// Подсказка кнопки текста: место показа называет подсказка, чтобы кнопка
+/// не выглядела одинаково во всех включённых режимах.
+String _lyricsTooltip(LyricsPlacement placement) => switch (placement) {
+  LyricsPlacement.off => 'Показать текст',
+  LyricsPlacement.queue => 'Текст вместо очереди — скрыть',
+  LyricsPlacement.artwork => 'Текст вместо обложки — скрыть',
+};
+
+class _TopBar extends ConsumerWidget {
+  const _TopBar({required this.placement, required this.onToggleLyrics});
+
+  final LyricsPlacement placement;
   final VoidCallback onToggleLyrics;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final bool equalizer = ref.watch(
-      settingsControllerProvider.select(
-        (AppSettings s) => s.equalizerEnabled,
-      ),
+      settingsControllerProvider.select((AppSettings s) => s.equalizerEnabled),
     );
     final bool visualizer = ref.watch(
-      settingsControllerProvider.select(
-        (AppSettings s) => s.visualizerEnabled,
-      ),
+      settingsControllerProvider.select((AppSettings s) => s.visualizerEnabled),
     );
     final (double speed, double pitch) = ref.watch(
       playerControllerProvider.select(
@@ -829,10 +868,9 @@ class _TopBar extends ConsumerWidget {
           // стоят рядом, как кнопки одного ряда. Поиск текста отсюда убран:
           // тот же значок есть в шапке самого текста, и он не дублируется.
           _TopBarButton(
-            tooltip: showLyrics ? 'Скрыть текст' : 'Показать текст',
-            icon: Icons.lyrics_outlined,
-            selectedIcon: Icons.lyrics,
-            selected: showLyrics,
+            tooltip: _lyricsTooltip(placement),
+            icon: _lyricsIcon(placement),
+            selected: placement != LyricsPlacement.off,
             onPressed: onToggleLyrics,
           ),
           const SizedBox(width: AppLayout.playerItemGap),
@@ -872,13 +910,11 @@ class _TopBarButton extends StatelessWidget {
     required this.tooltip,
     required this.icon,
     required this.onPressed,
-    this.selectedIcon,
     this.selected = false,
   });
 
   final String tooltip;
   final IconData icon;
-  final IconData? selectedIcon;
   final bool selected;
   final VoidCallback onPressed;
 
@@ -896,7 +932,6 @@ class _TopBarButton extends StatelessWidget {
         padding: EdgeInsets.zero,
       ),
       icon: Icon(icon),
-      selectedIcon: selectedIcon == null ? null : Icon(selectedIcon),
       onPressed: onPressed,
     );
   }
@@ -949,8 +984,8 @@ class _InfoRow extends ConsumerWidget {
     // ширине пустая полоса, поэтому центр заголовка совпадает с центром блока,
     // хотя справа от него кнопки. При выравнивании по левому краю распорка
     // обнуляется: иначе текст начинался бы не от края, а от её середины.
-    final double actionsWidth = AppLayout.playerCompactAction * 2 +
-        AppLayout.playerItemGap;
+    final double actionsWidth =
+        AppLayout.playerCompactAction * 2 + AppLayout.playerItemGap;
     final Widget actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -991,15 +1026,12 @@ class _InfoRow extends ConsumerWidget {
       // занимали 122 px; теперь высоту задаёт только текст.
       child: Row(
         children: <Widget>[
-          SizedBox(
-            width: byLeft ? 0 : actionsWidth + AppLayout.playerItemGap,
-          ),
+          SizedBox(width: byLeft ? 0 : actionsWidth + AppLayout.playerItemGap),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: byLeft
-                  ? CrossAxisAlignment.start
-                  : CrossAxisAlignment.center,
+              crossAxisAlignment:
+                  byLeft ? CrossAxisAlignment.start : CrossAxisAlignment.center,
               children: <Widget>[
                 // Название — крупнее подписи на ступень (`titleLarge`): это
                 // главная строка экрана, а не подпись под обложкой.
@@ -1059,10 +1091,7 @@ class _InfoRow extends ConsumerWidget {
                               // [AppRoutes]): иначе страница оказалась бы под
                               // ним или легла бы поверх вторым слоем.
                               onArtistTap: (ArtistRef artist) =>
-                                  AppRoutes.artistFromMenu(
-                                    context,
-                                    artist.id!,
-                                  ),
+                                  AppRoutes.artistFromMenu(context, artist.id!),
                             ),
                     ),
                     const SizedBox(width: AppLayout.playerItemGap),
@@ -1086,9 +1115,11 @@ class _InfoRow extends ConsumerWidget {
       await ref.read(likedIdsProvider.notifier).toggle(track.id);
       messenger.showSnackBar(
         SnackBar(
-          content: Text(wasLiked
-              ? 'Убрано из «Мне нравится»'
-              : 'Добавлено в «Мне нравится»'),
+          content: Text(
+            wasLiked
+                ? 'Убрано из «Мне нравится»'
+                : 'Добавлено в «Мне нравится»',
+          ),
         ),
       );
     } on Object {
@@ -1132,9 +1163,8 @@ class _PlayerActionButton extends StatelessWidget {
             ? scheme.error.withValues(alpha: 0.25)
             : scheme.onSurface.withValues(alpha: 0.2))
         : scheme.onSurface.withValues(alpha: 0.12);
-    final Color foreground = selected
-        ? (accent ? scheme.error : scheme.primary)
-        : scheme.onSurface;
+    final Color foreground =
+        selected ? (accent ? scheme.error : scheme.primary) : scheme.onSurface;
     final double side = AppLayout.playerCompactAction;
     final BorderRadius shape = BorderRadius.circular(side * 0.32);
 
@@ -1184,9 +1214,7 @@ class _Empty extends StatelessWidget {
               onPressed: onClose,
             ),
           ),
-          const Expanded(
-            child: Center(child: Text('Ничего не играет')),
-          ),
+          const Expanded(child: Center(child: Text('Ничего не играет'))),
         ],
       ),
     );

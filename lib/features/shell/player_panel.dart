@@ -18,6 +18,7 @@ import '../../widgets/marquee_text.dart';
 import '../../widgets/track_menu.dart';
 import '../../widgets/track_tile.dart';
 import '../player/artwork_progress_ring.dart';
+import '../player/canvas_artwork.dart';
 import '../player/lyrics_view.dart';
 import '../player/player_controls.dart';
 import '../player/queue_list.dart';
@@ -77,9 +78,8 @@ class _PlayerRightPanelSlotState extends ConsumerState<PlayerRightPanelSlot> {
     final double width = (_dragging ?? saved).clamp(_minWidth, _maxWidth);
 
     return AnimatedContainer(
-      duration: _dragging == null
-          ? AppMotion.panelResize.duration
-          : Duration.zero,
+      duration:
+          _dragging == null ? AppMotion.panelResize.duration : Duration.zero,
       curve: AppMotion.panelResize.curve,
       width: widget.open ? width : 0,
       child: ClipRect(
@@ -94,10 +94,7 @@ class _PlayerRightPanelSlotState extends ConsumerState<PlayerRightPanelSlot> {
               // Панель свёрнута — её тикеры выключены: бегущая строка не
               // должна крутиться за закрытой панелью (да и `pumpAndSettle`
               // в тестах тогда не зависал бы).
-              TickerMode(
-                enabled: widget.open,
-                child: const PlayerRightPanel(),
-              ),
+              TickerMode(enabled: widget.open, child: const PlayerRightPanel()),
               // Ручка ширины: тянем за левый край панели.
               Positioned(
                 left: 0,
@@ -164,18 +161,18 @@ class _PlayerRightPanelState extends ConsumerState<PlayerRightPanel> {
     // Режим панели — настройка, а не локальное состояние: он должен
     // сохраняться между запусками, иначе каждый раз приходится переключать.
     final RightPanelMode mode = ref.watch(
-      settingsControllerProvider.select(
-        (AppSettings s) => s.playerPanelMode,
-      ),
+      settingsControllerProvider.select((AppSettings s) => s.playerPanelMode),
     );
 
-    // Показ текста — общая настройка для всех экранов (панель, полный экран,
-    // островок). Своего состояния у панели больше нет.
-    final bool showLyrics = ref.watch(
-      settingsControllerProvider.select(
-        (AppSettings s) => s.showLyricsInPlayer,
-      ),
+    // Где показывать текст — общая настройка для всех экранов (панель, полный
+    // экран, островок). Своего состояния у панели больше нет.
+    final LyricsPlacement placement = ref.watch(
+      settingsControllerProvider.select((AppSettings s) => s.lyricsPlacement),
     );
+    // «Вместо очереди» — текст в нижней части панели, «вместо обложки» — в
+    // слоте крупной обложки, который есть только в режиме «Плеер».
+    final bool lyricsInQueue = placement == LyricsPlacement.queue;
+    final bool lyricsOnArtwork = placement == LyricsPlacement.artwork;
 
     // В режиме плеера очередь не помещается целиком, но и один трек мало:
     // показываем все, что идут следом, списком с прокруткой.
@@ -199,6 +196,13 @@ class _PlayerRightPanelState extends ConsumerState<PlayerRightPanel> {
             (constraints.maxHeight * 0.30).clamp(96.0, 260.0),
             ArtworkProgressRing.sideForWidth(availableWidth).clamp(72.0, 260.0),
           );
+          // Тексту на месте обложки — чуть больше высоты, чем квадрату
+          // картинки: в габарите обложки помещается всего пара строк, а
+          // прокручивать их неудобно. Ниже остаётся список «Далее».
+          final double lyricsHeight = math.min(
+            ArtworkProgressRing.extent(artSide) + 56,
+            constraints.maxHeight * 0.42,
+          );
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
@@ -206,28 +210,35 @@ class _PlayerRightPanelState extends ConsumerState<PlayerRightPanel> {
                 track: track,
                 player: player,
                 mode: mode,
-                showLyrics: showLyrics,
+                placement: placement,
                 onToggleLyrics: () => ref
                     .read(settingsControllerProvider.notifier)
-                    .setShowLyrics(!showLyrics),
+                    .toggleLyricsPlacement(),
                 onToggleMode: () => ref
                     .read(settingsControllerProvider.notifier)
-                    .setRightPanelMode(mode == RightPanelMode.player
-                        ? RightPanelMode.queue
-                        : RightPanelMode.player),
+                    .setRightPanelMode(
+                      mode == RightPanelMode.player
+                          ? RightPanelMode.queue
+                          : RightPanelMode.player,
+                    ),
                 onClose: () =>
                     ref.read(playerRightPanelProvider.notifier).close(),
               ),
               // В режиме плеера — крупная обложка; в режиме очереди её нет,
-              // всё место отдано списку.
+              // всё место отдано списку. Если текст выбран «вместо обложки»,
+              // он занимает её место.
               if (mode == RightPanelMode.player) ...<Widget>[
-                _PanelArtwork(
-                  track: track,
-                  side: artSide,
-                  onTap: () => ref
-                      .read(settingsControllerProvider.notifier)
-                      .setRightPanelMode(RightPanelMode.queue),
-                ),
+                if (lyricsOnArtwork)
+                  _PanelLyrics(track: track, height: lyricsHeight)
+                else
+                  _PanelArtwork(
+                    track: track,
+                    side: artSide,
+                    playing: player.isPlaying,
+                    onTap: () => ref
+                        .read(settingsControllerProvider.notifier)
+                        .setRightPanelMode(RightPanelMode.queue),
+                  ),
                 const SizedBox(height: AppLayout.playerItemGap),
               ],
               PlayerSeekBar(player: player),
@@ -255,7 +266,7 @@ class _PlayerRightPanelState extends ConsumerState<PlayerRightPanel> {
               ),
               const SizedBox(height: AppLayout.playerItemGap),
               Expanded(
-                child: showLyrics
+                child: lyricsInQueue
                     ? LyricsView(
                         key: ValueKey<String>('panel-lyrics-${track.id}'),
                         videoId: track.id,
@@ -293,10 +304,14 @@ class _PanelArtwork extends StatelessWidget {
     required this.track,
     required this.side,
     required this.onTap,
+    required this.playing,
   });
 
   final Track track;
   final double side;
+
+  /// Играет ли трек: кольцо «дышит», как в доке.
+  final bool playing;
 
   /// Клик по обложке. Крупная обложка сама переключает панель в очередь:
   /// отдельная кнопка режима в шапке больше не нужна.
@@ -323,36 +338,75 @@ class _PanelArtwork extends StatelessWidget {
             alignment: Alignment.center,
             children: <Widget>[
               // Кольцо под обложкой: позицию слушает само, нажатий не ловит.
-              ArtworkProgressRing(
-                side: side,
-                shape: shape,
-              ),
+              ArtworkProgressRing(side: side, shape: shape, alive: playing),
               SizedBox(
                 width: side,
                 height: side,
                 // Клик по обложке — переключение в очередь (та же функция,
                 // что раньше была у кнопки в шапке); правый — меню трека.
-                child: Tooltip(
-                  message: 'Показать очередь',
-                  child: MouseRegion(
-                    cursor: SystemMouseCursors.click,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: onTap,
-                      onSecondaryTap: () => showTrackMenu(context, track),
-                      child: Artwork(
-                        url: variants.isEmpty ? null : variants.first,
-                        fallbacks: variants.length > 1
-                            ? variants.sublist(1)
-                            : const <String>[],
-                        radius: shape,
+                // Canvas меняет только картинку: жесты и подсказка остаются
+                // на обложке, которая лежит поверх видео.
+                child: CanvasArtwork(
+                  videoId: track.id,
+                  title: track.title,
+                  artist: track.artistLine,
+                  cover: Tooltip(
+                    message: 'Показать очередь',
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onTap,
+                        onSecondaryTap: () => showTrackMenu(context, track),
+                        child: Artwork(
+                          url: variants.isEmpty ? null : variants.first,
+                          fallbacks: variants.length > 1
+                              ? variants.sublist(1)
+                              : const <String>[],
+                          radius: shape,
+                        ),
                       ),
                     ),
                   ),
+                  radius: shape,
+                  playing: playing,
                 ),
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Текст вместо крупной обложки.
+///
+/// Слот тот же, что у обложки с кольцом прогресса, а высота — чуть больше:
+/// в квадрате картинки помещается всего пара строк.
+class _PanelLyrics extends StatelessWidget {
+  const _PanelLyrics({required this.track, required this.height});
+
+  final Track track;
+
+  /// Высота блока текста в панели.
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppLayout.playerInset,
+        vertical: AppLayout.playerVerticalInset,
+      ),
+      child: SizedBox(
+        height: height,
+        child: LyricsView(
+          key: ValueKey<String>('panel-art-lyrics-${track.id}'),
+          videoId: track.id,
+          // Слот узкий и низкий: компактная шапка не пытается уместить в одну
+          // строку ещё и сдвиг синхронизации.
+          compact: true,
         ),
       ),
     );
@@ -411,6 +465,21 @@ class _NextTracks extends ConsumerWidget {
   }
 }
 
+/// Иконка кнопки текста: у каждого места показа своя.
+IconData _lyricsIcon(LyricsPlacement placement) => switch (placement) {
+  LyricsPlacement.off => Icons.lyrics_outlined,
+  LyricsPlacement.queue => Icons.lyrics,
+  LyricsPlacement.artwork => Icons.art_track,
+};
+
+/// Подсказка кнопки текста: поскольку иконка одна и та же по смыслу
+/// («текст»), место показа называет именно подсказка.
+String _lyricsTooltip(LyricsPlacement placement) => switch (placement) {
+  LyricsPlacement.off => 'Показать текст',
+  LyricsPlacement.queue => 'Текст вместо очереди — скрыть',
+  LyricsPlacement.artwork => 'Текст вместо обложки — скрыть',
+};
+
 /// Строка играющего трека в правой панели.
 ///
 /// Одно правило для обоих режимов: миниатюра 56 (только в очереди),
@@ -423,7 +492,7 @@ class _PanelTrackRow extends ConsumerWidget {
     required this.track,
     required this.player,
     required this.mode,
-    required this.showLyrics,
+    required this.placement,
     required this.onToggleLyrics,
     required this.onToggleMode,
     required this.onClose,
@@ -432,7 +501,7 @@ class _PanelTrackRow extends ConsumerWidget {
   final Track track;
   final PlayerUiState player;
   final RightPanelMode mode;
-  final bool showLyrics;
+  final LyricsPlacement placement;
   final VoidCallback onToggleLyrics;
   final VoidCallback onToggleMode;
   final VoidCallback onClose;
@@ -491,10 +560,9 @@ class _PanelTrackRow extends ConsumerWidget {
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             PlayerSquareAction(
-              tooltip: showLyrics ? 'Скрыть текст' : 'Показать текст',
-              icon: Icons.lyrics_outlined,
-              selectedIcon: Icons.lyrics,
-              selected: showLyrics,
+              tooltip: _lyricsTooltip(placement),
+              icon: _lyricsIcon(placement),
+              selected: placement != LyricsPlacement.off,
               onPressed: onToggleLyrics,
             ),
             const SizedBox(width: actionGap),
@@ -616,9 +684,11 @@ class _PanelTrackRow extends ConsumerWidget {
       await ref.read(likedIdsProvider.notifier).toggle(track.id);
       messenger.showSnackBar(
         SnackBar(
-          content: Text(wasLiked
-              ? 'Убрано из «Мне нравится»'
-              : 'Добавлено в «Мне нравится»'),
+          content: Text(
+            wasLiked
+                ? 'Убрано из «Мне нравится»'
+                : 'Добавлено в «Мне нравится»',
+          ),
         ),
       );
     } on Object {

@@ -75,6 +75,7 @@ dependencies:
   # third_party/audio_metadata_reader/FORK.md
   audio_metadata_reader:
     path: third_party/audio_metadata_reader
+  media_kit_libs_android_audio: ^1.3.8
 
 dev_dependencies:
   flutter_test:
@@ -98,6 +99,9 @@ flutter:
   # Логотип приложения (мопс) — показывается в своей шапке окна.
   assets:
     - assets/icon/
+    # Страница канваса (анимированной обложки): локальный HTML для WebView2,
+    # см. `lib/features/player/canvas_artwork.dart`.
+    - assets/canvas/
 
   # Фрагментные шейдеры Flutter (runtime effects). «Жидкость» — фон плеера
   # (задача 10.2), «Живая обложка» — свет по краям обложки (задача 8.2). К

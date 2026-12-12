@@ -2,9 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/net/anti_dpi.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/custom_font.dart';
+import '../../core/theme/material_shapes.dart';
 import '../../core/theme/seed_colors.dart';
 import '../../core/theme/ui_scaler.dart';
 import '../../core/updates/update_check.dart';
@@ -31,6 +31,7 @@ import 'downloads_screen.dart';
 import 'font_settings.dart';
 import 'lyrics_animation_screen.dart';
 import 'settings_components.dart';
+import 'settings_highlights.dart';
 import 'stats_screen.dart';
 import 'updates_screen.dart';
 
@@ -66,7 +67,15 @@ class SettingsScreen extends ConsumerWidget {
       appBar: AppBar(title: const Text('Настройки')),
       // На широком экране список растягивался бы на всю ширину — ограничиваем
       // его, как и остальные экраны приложения.
-      body: ContentWidth(
+      body: Stack(
+        children: <Widget>[
+          const Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            child: ReelTonalBackdrop(height: 320),
+          ),
+          ContentWidth(
         child: _SettingsList(
           // Отступ снизу — не только «воздух» экрана: под списком плавает
           // островок плеера, и без его запаса последняя строка оказывалась под
@@ -76,6 +85,46 @@ class SettingsScreen extends ConsumerWidget {
                 AppLayout.floatingDockClearance,
           ),
           children: <Widget>[
+            // Блок highlights — первым, как в ArchiveTune 16. Плитки ведут на
+            // те же диалог и экраны, что и строки групп ниже.
+            SettingsHighlights(
+              items: <SettingsHighlightItem>[
+                SettingsHighlightItem(
+                  title: 'Оформление',
+                  subtitle: settings.paletteStyle.label,
+                  glyph: ReelGlyph.cookie9Sided,
+                  icon: Icons.palette_outlined,
+                  color: scheme.primaryContainer,
+                  onTap: () =>
+                      _pickPaletteStyle(context, controller, settings),
+                ),
+                SettingsHighlightItem(
+                  title: 'Эквалайзер',
+                  subtitle: 'Настройка звука',
+                  glyph: ReelGlyph.puffy,
+                  icon: Icons.equalizer,
+                  color: scheme.tertiaryContainer,
+                  onTap: () => showEqualizerDialog(context, ref),
+                ),
+                SettingsHighlightItem(
+                  title: 'Текст песен',
+                  subtitle: 'Анимация строк',
+                  glyph: ReelGlyph.sunny,
+                  icon: Icons.lyrics_outlined,
+                  color: scheme.secondaryContainer,
+                  onTap: () => _openLyricsAnimation(context),
+                ),
+                SettingsHighlightItem(
+                  title: 'Статистика',
+                  subtitle: 'Что слушаю',
+                  glyph: ReelGlyph.clover4Leaf,
+                  icon: Icons.insights_outlined,
+                  color: scheme.surfaceContainerHighest,
+                  onTap: () => _openStats(context),
+                ),
+              ],
+            ),
+            const SizedBox(height: SettingsDims.sectionSpacing),
             // Акценты групп повторяют назначение из ArchiveTune
             // (`SettingsDataBuilders.kt`): внешний вид и текст песни —
             // secondary, воспроизведение и сеть — tertiary, остальное primary.
@@ -220,6 +269,18 @@ class SettingsScreen extends ConsumerWidget {
                   value: settings.liveCoverEnabled,
                   onChanged: controller.setLiveCoverEnabled,
                 ),
+                // Canvas — настоящий короткий клип вместо обложки. Живёт
+                // отдельно от живой обложки: та рисует свечение на шейдере по
+                // шадерам, а это видео с сервиса Better Lyrics. Если клипа у
+                // трека нет, остаётся ровно тот вид, что без настройки.
+                SettingsSwitchRow(
+                  icon: Icons.movie_outlined,
+                  title: 'Canvas — анимированная обложка',
+                  subtitle: 'Короткое видео вместо обложки в полном экране '
+                      'и в панели плеера',
+                  value: settings.canvasArtwork,
+                  onChanged: controller.setCanvasArtwork,
+                ),
                 // Визуализатор — отдельная настройка, а не часть стиля фона:
                 // гало живёт поверх любой подложки. Уровень берётся у libmpv,
                 // поэтому там, где такого фильтра нет, гало честно скажет,
@@ -359,12 +420,14 @@ class SettingsScreen extends ConsumerWidget {
                   onTap: () =>
                       _pickLyricsProviders(context, controller, settings),
                 ),
-                SettingsSwitchRow(
-                  icon: Icons.subtitles_outlined,
-                  title: 'Показывать текст в плеере',
-                  subtitle: 'Открывать текст по умолчанию, если он есть',
-                  value: settings.showLyricsInPlayer,
-                  onChanged: controller.setShowLyrics,
+                SettingsRow(
+                  icon: Icons.lyrics_outlined,
+                  title: 'Где показывать текст',
+                  subtitle: '${settings.lyricsPlacement.label} · '
+                      '${settings.lyricsPlacement.description}',
+                  subtitleMaxLines: 2,
+                  onTap: () =>
+                      _pickLyricsPlacement(context, controller, settings),
                 ),
                 // Вид текста — до размера и анимации: сначала выбирают, как
                 // строка выглядит, затем уже её кегль и движение.
@@ -701,14 +764,6 @@ class SettingsScreen extends ConsumerWidget {
                   value: settings.lowDataMode,
                   onChanged: controller.setLowDataMode,
                 ),
-                SettingsRow(
-                  icon: settings.bypass.isEnabled
-                      ? Icons.shield
-                      : Icons.shield_outlined,
-                  title: 'Обход блокировок',
-                  subtitle: _bypassLabel(settings),
-                  onTap: () => AppRoutes.bypass(context),
-                ),
               ],
             ),
             const SizedBox(height: SettingsDims.sectionSpacing),
@@ -838,6 +893,8 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
         ),
+          ),
+        ],
       ),
     );
   }
@@ -1825,6 +1882,23 @@ class SettingsScreen extends ConsumerWidget {
     if (result != null) await controller.setDiscordApplicationId(result);
   }
 
+  /// Место текста в плеере: выключен, вместо очереди или вместо обложки.
+  Future<void> _pickLyricsPlacement(
+    BuildContext context,
+    SettingsController controller,
+    AppSettings settings,
+  ) async {
+    final LyricsPlacement? result = await _showChoice<LyricsPlacement>(
+      context,
+      title: 'Где показывать текст',
+      current: settings.lyricsPlacement,
+      values: LyricsPlacement.values,
+      label: (LyricsPlacement v) => v.label,
+      description: (LyricsPlacement v) => v.description,
+    );
+    if (result != null) await controller.setLyricsPlacement(result);
+  }
+
   Future<void> _pickLyricsMode(
     BuildContext context,
     SettingsController controller,
@@ -2074,19 +2148,6 @@ class SettingsScreen extends ConsumerWidget {
       label: (String v) => languages[v] ?? v,
     );
     if (result != null) await controller.setStreamingLanguage(result);
-  }
-
-  /// Подпись для пункта «Обход блокировок».
-  String _bypassLabel(AppSettings settings) {
-    final AntiDpiConfig config = settings.bypass;
-    if (config.usesProxy) {
-      return 'Прокси ${config.proxyKind.label} · '
-          '${config.proxyHost}:${config.proxyPort}';
-    }
-    if (config.fronting.enabled) {
-      return 'Включён автоматически · подмена хоста';
-    }
-    return 'Выключен';
   }
 
   /// Подпись для пункта «Масштаб интерфейса».

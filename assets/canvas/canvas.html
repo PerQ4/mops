@@ -1,0 +1,172 @@
+<!doctype html>
+<!--
+  Страница канваса (анимированной обложки) для встроенного браузера.
+
+  Грузится из asset через WebView2: у нас нет видеоплеера (media_kit собран
+  без видео), поэтому зацикленное видео канваса играет Chromium. Адрес видео
+  подставляет Dart вызовом `mopsSetSource` — сам файл статичный, и его можно
+  править, не трогая код.
+
+  Почему о готовности сообщает заголовок страницы: `document.title` — самый
+  простой канал из WebView2 в Flutter, он работает и на Windows, и на macOS
+  (`onTitleChanged`). Пока кадр не пришёл, Dart держит сверху статичную
+  обложку, поэтому пустого окна и белой вспышки не видно.
+
+  Звук выключен всегда: канвас — картинка, а музыку играет наш плеер.
+-->
+<html lang="ru">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>mops-canvas-idle</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        /* Прозрачный фон: пока кадр не пришёл, сквозь окно видна обложка. */
+        background: transparent;
+        overflow: hidden;
+      }
+
+      video {
+        display: block;
+        width: 100%;
+        height: 100%;
+        /* Канвас квадратный, видео — тоже; cover не даёт полос по краям. */
+        object-fit: cover;
+        background: transparent;
+      }
+    </style>
+  </head>
+  <body>
+    <video
+      id="canvas"
+      muted
+      autoplay
+      loop
+      playsinline
+      webkit-playsinline
+      preload="auto"
+      disablepictureinpicture
+      disableremoteplayback
+    ></video>
+    <script>
+      (function () {
+        var video = document.getElementById('canvas');
+        var reported = '';
+
+        function report(state) {
+          if (state === reported) return;
+          reported = state;
+          document.title = 'mops-canvas-' + state;
+        }
+
+        // Звука у канваса нет: приглушаем и атрибутом, и свойством — на случай,
+        // если страница перезагрузила элемент.
+        function silence() {
+          video.muted = true;
+          video.volume = 0;
+          video.defaultMuted = true;
+        }
+
+        function attemptPlay() {
+          var started = video.play();
+          if (started && started.catch) {
+            started.catch(function () {
+              // Автоплей могли запретить политикой браузера: тогда обложка
+              // останется, а повторную попытку сделает первый же жест.
+              report('blocked');
+            });
+          }
+        }
+
+        // Источник ставит Dart. Повторный вызов с тем же адресом ничего не
+        // делает: иначе перерисовка виджета перезапускала бы видео с нуля.
+        //
+        // `fallback` — сетевой адрес на случай, если локальный файл не
+        // открылся: WebView2 может не пустить `file:` из `file:`-страницы.
+        // Тогда страница сама переходит на сеть, и канвас всё равно играет.
+        var remote = null;
+        var triedRemote = false;
+        var current = null;
+
+        function playSource(src, play) {
+          current = src;
+          triedRemote = false;
+          video.src = src;
+          video.load();
+          if (play !== false) attemptPlay();
+        }
+
+        video.addEventListener('loadeddata', function () {
+          report('frame');
+        });
+        video.addEventListener('playing', function () {
+          report('playing');
+        });
+        video.addEventListener('waiting', function () {
+          report('waiting');
+        });
+        video.addEventListener('error', function () {
+          // Локальный файл не открылся — один раз пробуем сетевой адрес.
+          if (!triedRemote && remote) {
+            var fallback = remote;
+            remote = null;
+            triedRemote = true;
+            playSource(fallback, true);
+            return;
+          }
+          report('error');
+        });
+
+        window.mopsSetSource = function (src, play, fallback) {
+          silence();
+          remote = fallback && fallback !== src ? fallback : null;
+          if (!src) {
+            current = null;
+            video.removeAttribute('src');
+            report('idle');
+            return;
+          }
+          if (current === src && !video.error) {
+            if (play !== false) attemptPlay();
+            return;
+          }
+          playSource(src, play);
+        };
+
+        // Пауза вместе с треком: канвас не должен двигаться, когда музыка
+        // стоит.
+        window.mopsSetPlaying = function (play) {
+          if (play) {
+            attemptPlay();
+          } else {
+            video.pause();
+          }
+        };
+
+        // Скругление как у обложки: CSS-обрезка работает даже там, где
+        // платформа не применяет `ClipRRect` к видео-текстуре.
+        window.mopsSetRadius = function (px) {
+          var radius = Math.max(0, Number(px) || 0);
+          video.style.borderRadius = radius + 'px';
+        };
+
+        // Политика автоплея в WebView2 может потребовать жест: первый клик по
+        // обложке (он всё равно есть — там меню трека) снимает запрет.
+        window.addEventListener(
+          'pointerdown',
+          function () {
+            attemptPlay();
+          },
+          { passive: true },
+        );
+
+        silence();
+        report('idle');
+      })();
+    </script>
+  </body>
+</html>

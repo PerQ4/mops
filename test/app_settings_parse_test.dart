@@ -2,8 +2,6 @@ import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mops/core/audio/audio_equalizer.dart';
-import 'package:mops/core/net/anti_dpi.dart';
-import 'package:mops/core/net/fronting.dart';
 import 'package:mops/core/theme/seed_colors.dart';
 import 'package:mops/data/local/app_settings.dart';
 import 'package:mops/data/sources/sponsorblock.dart';
@@ -11,108 +9,102 @@ import 'package:mops/data/sources/sponsorblock.dart';
 /// Значения всех полей, отличные от дефолтных: так round-trip проверяет каждое
 /// поле, а не только те, что случайно попали в пример.
 AppSettings _allNonDefault() => const AppSettings().copyWith(
-  themeMode: ThemeModePreference.dark,
-  colorSource: ColorSource.artwork,
-  seedColorIndex: 3,
-  useMaterialExpressive: false,
-  pureBlack: true,
-  paletteStyle: PaletteStylePreference.monochrome,
-  fontPreference: FontPreference.custom,
-  customFontPath: r'C:\fonts\my.ttf',
-  disableAnimations: true,
-  forceHighRefreshRate: true,
-  playerPanelWidth: 320,
-  playerPanelMode: RightPanelMode.player,
-  sidebarWidth: 240,
-  lyricsSource: LyricsSource.lrclib,
-  audioQuality: AudioQuality.low,
-  lowDataMode: true,
-  streamClient: StreamSource.ios,
-  showLyricsInPlayer: false,
-  lyricsTextScale: 1.2,
-  lyricsLineSpacing: 1.6,
-  lyricsLineBlur: false,
-  lyricsMode: LyricsMode.enhanced,
-  lyricsAnimationStyle: LyricsAnimationStyle.spring,
-  lyricsActiveLineScale: 1.4,
-  lyricsInactiveOpacity: 0.6,
-  lyricsTextAlign: LyricsTextAlign.center,
-  lyricsColumnWidth: LyricsColumnWidth.narrow,
-  lyricsAutoScroll: false,
-  lyricsProviderOrder: <LyricsSource>[LyricsSource.kugou, LyricsSource.unison],
-  lyricsDisabledProviders: <LyricsSource>[LyricsSource.music],
-  paxsenixAppleMusic: false,
-  paxsenixSpotify: false,
-  paxsenixMusixmatch: false,
-  romanizeJapanese: false,
-  romanizeKorean: false,
-  romanizeChinese: false,
-  romanizeHindi: false,
-  romanizeOther: false,
-  autoPlayNext: false,
-  restoreQueue: false,
-  preloadNextTrack: false,
-  localMediaFolder: r'C:\music',
-  searchSource: SearchSource.libraryOnly,
-  hideExplicit: true,
-  hideVideo: true,
-  topSize: TopSize.hundred,
-  miniSwipeSensitivity: SwipeSensitivity.high,
-  trackSwipeAction: TrackSwipeAction.playNext,
-  streamingRegion: 'US',
-  streamingLanguage: 'en',
-  oauthClientId: 'client-id',
-  oauthClientSecret: 'client-secret',
-  musixmatchApiKey: 'mxm-key',
-  discordRichPresence: true,
-  discordApplicationId: '12345',
-  lastVolume: 0.3,
-  lastSpeed: 1.75,
-  uiScale: 1.25,
-  compactRows: true,
-  bypass: const AntiDpiConfig(
-    fronting: FrontingConfig(enabled: true, frontHost: 'example.com'),
-    fragmentation: FragmentationLevel.medium,
-    fragmentDelayMs: 5,
-    proxyKind: ProxyKind.socks5,
-    proxyHost: '127.0.0.1',
-    proxyPort: 1081,
-    proxyUsername: 'proxy-user',
-    proxyPassword: 'proxy-pass',
-  ),
-  autoDetectProxy: false,
-  sidebarCollapsed: true,
-  sidebarNavigation: true,
-  playerPanelEnabled: false,
-  progressBarStyle: ProgressBarStyle.thick,
-  playerBackgroundStyle: PlayerBackgroundStyle.liquid,
-  liquidSpeed: 1.5,
-  liquidScale: 0.75,
-  liquidSaturation: 0.5,
-  liquidColorSource: LiquidColorSource.theme,
-  disableBlur: true,
-  blurRadius: 12,
-  visualizerEnabled: true,
-  visualizerStyle: VisualizerStyle.bars,
-  liveCoverEnabled: true,
-  listeningStatsEnabled: false,
-  equalizerEnabled: true,
-  equalizerBands: const <double>[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
-  equalizerPresetId: 'custom',
-  skipSilence: true,
-  audioNormalization: true,
-  pauseOnDeviceMute: false,
-  volumeSliderStyle: ProgressBarStyle.simple,
-  playerInfoAlignment: PlayerInfoAlignment.left,
-  miniPlayerBackgroundStyle: MiniPlayerBackgroundStyle.glow,
-  titleBarCentered: false,
-  titleBarMatchesBackground: true,
-  sponsorBlockEnabled: true,
-  sponsorBlockCategories: const <SponsorBlockCategory>[
-    SponsorBlockCategory.sponsor,
-    SponsorBlockCategory.outro,
-  ],
-);
+      themeMode: ThemeModePreference.dark,
+      colorSource: ColorSource.artwork,
+      seedColorIndex: 3,
+      useMaterialExpressive: false,
+      pureBlack: true,
+      paletteStyle: PaletteStylePreference.monochrome,
+      fontPreference: FontPreference.custom,
+      customFontPath: r'C:\fonts\my.ttf',
+      disableAnimations: true,
+      forceHighRefreshRate: true,
+      playerPanelWidth: 320,
+      playerPanelMode: RightPanelMode.player,
+      sidebarWidth: 240,
+      lyricsSource: LyricsSource.lrclib,
+      audioQuality: AudioQuality.low,
+      lowDataMode: true,
+      streamClient: StreamSource.ios,
+      lyricsPlacement: LyricsPlacement.artwork,
+      lyricsPlacementLast: LyricsPlacement.artwork,
+      lyricsTextScale: 1.2,
+      lyricsLineSpacing: 1.6,
+      lyricsLineBlur: false,
+      lyricsMode: LyricsMode.enhanced,
+      lyricsAnimationStyle: LyricsAnimationStyle.spring,
+      lyricsActiveLineScale: 1.4,
+      lyricsInactiveOpacity: 0.6,
+      lyricsTextAlign: LyricsTextAlign.center,
+      lyricsColumnWidth: LyricsColumnWidth.narrow,
+      lyricsAutoScroll: false,
+      lyricsProviderOrder: <LyricsSource>[
+        LyricsSource.kugou,
+        LyricsSource.unison
+      ],
+      lyricsDisabledProviders: <LyricsSource>[LyricsSource.music],
+      paxsenixAppleMusic: false,
+      paxsenixSpotify: false,
+      paxsenixMusixmatch: false,
+      romanizeJapanese: false,
+      romanizeKorean: false,
+      romanizeChinese: false,
+      romanizeHindi: false,
+      romanizeOther: false,
+      autoPlayNext: false,
+      restoreQueue: false,
+      preloadNextTrack: false,
+      localMediaFolder: r'C:\music',
+      searchSource: SearchSource.libraryOnly,
+      hideExplicit: true,
+      hideVideo: true,
+      topSize: TopSize.hundred,
+      miniSwipeSensitivity: SwipeSensitivity.high,
+      trackSwipeAction: TrackSwipeAction.playNext,
+      streamingRegion: 'US',
+      streamingLanguage: 'en',
+      oauthClientId: 'client-id',
+      oauthClientSecret: 'client-secret',
+      musixmatchApiKey: 'mxm-key',
+      discordRichPresence: true,
+      discordApplicationId: '12345',
+      lastVolume: 0.3,
+      lastSpeed: 1.75,
+      uiScale: 1.25,
+      compactRows: true,
+      sidebarCollapsed: true,
+      sidebarNavigation: true,
+      playerPanelEnabled: false,
+      progressBarStyle: ProgressBarStyle.thick,
+      playerBackgroundStyle: PlayerBackgroundStyle.liquid,
+      liquidSpeed: 1.5,
+      liquidScale: 0.75,
+      liquidSaturation: 0.5,
+      liquidColorSource: LiquidColorSource.theme,
+      disableBlur: true,
+      blurRadius: 12,
+      visualizerEnabled: true,
+      visualizerStyle: VisualizerStyle.bars,
+      liveCoverEnabled: true,
+      canvasArtwork: true,
+      listeningStatsEnabled: false,
+      equalizerEnabled: true,
+      equalizerBands: const <double>[1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+      equalizerPresetId: 'custom',
+      skipSilence: true,
+      audioNormalization: true,
+      pauseOnDeviceMute: false,
+      volumeSliderStyle: ProgressBarStyle.simple,
+      playerInfoAlignment: PlayerInfoAlignment.left,
+      miniPlayerBackgroundStyle: MiniPlayerBackgroundStyle.glow,
+      titleBarCentered: false,
+      titleBarMatchesBackground: true,
+      sponsorBlockEnabled: true,
+      sponsorBlockCategories: const <SponsorBlockCategory>[
+        SponsorBlockCategory.sponsor,
+        SponsorBlockCategory.outro,
+      ],
+    );
 
 /// Порядок ключей в файле настроек: его видят глазами и диффят, поэтому он
 /// часть контракта, а не деталь реализации.
@@ -134,7 +126,8 @@ const List<String> _expectedKeyOrder = <String>[
   'audioQuality',
   'lowDataMode',
   'streamClient',
-  'showLyricsInPlayer',
+  'lyricsPlacement',
+  'lyricsPlacementLast',
   'lyricsTextScale',
   'lyricsLineSpacing',
   'lyricsLineBlur',
@@ -176,8 +169,6 @@ const List<String> _expectedKeyOrder = <String>[
   'lastSpeed',
   'uiScale',
   'compactRows',
-  'bypass',
-  'autoDetectProxy',
   'sidebarCollapsed',
   'sidebarNavigation',
   'playerPanelEnabled',
@@ -206,6 +197,7 @@ const List<String> _expectedKeyOrder = <String>[
   'sponsorBlockEnabled',
   'sponsorBlockCategories',
   'playerInfoAlignment',
+  'canvasArtwork',
 ];
 
 void main() {
@@ -219,7 +211,6 @@ void main() {
       json['pureBlack'] = 'yes';
       json['lyricsTextScale'] = 'большой';
       json['equalizerBands'] = 5;
-      json['bypass'] = 'нет';
       json['sponsorBlockCategories'] = 42;
       json['localMediaFolder'] = <String>['не папка'];
 
@@ -237,7 +228,6 @@ void main() {
       expect(settings.pureBlack, isFalse);
       expect(settings.lyricsTextScale, 1.0);
       expect(settings.equalizerBands, kEqualizerFlatBands);
-      expect(settings.bypass.toJson(), const AntiDpiConfig().toJson());
       expect(settings.sponsorBlockCategories, kDefaultSponsorBlockCategories);
       expect(settings.localMediaFolder, '');
 
@@ -247,18 +237,6 @@ void main() {
       expect(settings.equalizerPresetId, 'rock');
       expect(settings.streamClient, StreamSource.visionOs);
       expect(settings.sponsorBlockEnabled, isTrue);
-    });
-
-    test('испорченный вложенный bypass не стоит всех настроек', () {
-      final Map<String, dynamic> json =
-          jsonDecode(const AppSettings().encode()) as Map<String, dynamic>;
-      json['bypass'] = <String, dynamic>{'frontingEnabled': 'да'};
-      json['pureBlack'] = true;
-
-      final AppSettings settings = AppSettings.decode(jsonEncode(json));
-
-      expect(settings.bypass.toJson(), const AntiDpiConfig().toJson());
-      expect(settings.pureBlack, isTrue);
     });
 
     test('список имён вместо строки через запятую тоже читается', () {
@@ -358,6 +336,83 @@ void main() {
     });
   });
 
+  group('lyricsPlacement', () {
+    /// Дефолтный JSON с подменённым полем места текста.
+    Map<String, dynamic> withPlacement(Object? value) {
+      final Map<String, dynamic> json = Map<String, dynamic>.of(
+        const AppSettings().toJson(),
+      );
+      json['lyricsPlacement'] = value;
+      return json;
+    }
+
+    test('по умолчанию текст выключен, последнее место — очередь', () {
+      const AppSettings settings = AppSettings();
+
+      expect(settings.lyricsPlacement, LyricsPlacement.off);
+      expect(settings.lyricsPlacementLast, LyricsPlacement.queue);
+    });
+
+    test('старый флаг showLyricsInPlayer: true мигрирует в очередь', () {
+      final Map<String, dynamic> json = Map<String, dynamic>.of(
+        const AppSettings().toJson(),
+      )..remove('lyricsPlacement');
+      json['showLyricsInPlayer'] = true;
+
+      final AppSettings settings = AppSettings.decode(jsonEncode(json));
+
+      expect(settings.lyricsPlacement, LyricsPlacement.queue);
+      expect(settings.lyricsPlacementLast, LyricsPlacement.queue);
+    });
+
+    test('старый флаг showLyricsInPlayer: false остаётся выключенным', () {
+      final Map<String, dynamic> json = Map<String, dynamic>.of(
+        const AppSettings().toJson(),
+      )..remove('lyricsPlacement');
+      json['showLyricsInPlayer'] = false;
+
+      final AppSettings settings = AppSettings.decode(jsonEncode(json));
+
+      expect(settings.lyricsPlacement, LyricsPlacement.off);
+    });
+
+    test('неизвестное имя, пустая строка и не строка дают off', () {
+      for (final Object? value in <Object?>['cover', '', 1, false]) {
+        expect(
+          AppSettings.decode(jsonEncode(withPlacement(value))).lyricsPlacement,
+          LyricsPlacement.off,
+          reason: 'вход: $value',
+        );
+      }
+    });
+
+    test('«последним» может быть только включённый вариант', () {
+      for (final Object? value in <Object?>['off', 'cover', 1, null]) {
+        final Map<String, dynamic> json = Map<String, dynamic>.of(
+          const AppSettings().toJson(),
+        )..['lyricsPlacementLast'] = value;
+
+        expect(
+          AppSettings.decode(jsonEncode(json)).lyricsPlacementLast,
+          LyricsPlacement.queue,
+          reason: 'вход: $value',
+        );
+      }
+    });
+
+    test('значение переживает toJson → fromJson', () {
+      for (final LyricsPlacement placement in LyricsPlacement.values) {
+        final AppSettings original = const AppSettings().copyWith(
+          lyricsPlacement: placement,
+          lyricsPlacementLast: placement,
+        );
+        final AppSettings restored = AppSettings.fromJson(original.toJson());
+
+        expect(restored.lyricsPlacement, placement);
+      }
+    });
+  });
+
   group('round-trip', () {
     test('дефолт: fromJson(toJson()) даёт те же значения', () {
       const AppSettings original = AppSettings();
@@ -394,4 +449,4 @@ void main() {
 /// JSON, который приложение писало до правки разбора (снят с кода до неё).
 /// Это эталон байт в байт: состав, порядок и формат значений не должны меняться.
 const String kDefaultSettingsJson =
-    r'{"themeMode":"system","colorSource":"seed","seedColorIndex":0,"useMaterialExpressive":true,"pureBlack":false,"paletteStyle":"tonal","fontPreference":"poppins","customFontPath":"","disableAnimations":false,"forceHighRefreshRate":false,"playerPanelWidth":280.0,"playerPanelMode":"queue","sidebarWidth":280.0,"lyricsSource":"auto","audioQuality":"high","lowDataMode":false,"streamClient":"auto","showLyricsInPlayer":true,"lyricsTextScale":1.0,"lyricsLineSpacing":1.35,"lyricsLineBlur":true,"lyricsMode":"classic","lyricsAnimationStyle":"fade","lyricsActiveLineScale":0.0,"lyricsInactiveOpacity":1.0,"lyricsTextAlign":"left","lyricsColumnWidth":"normal","lyricsAutoScroll":true,"lyricsProviderOrder":"youlyPlus,betterLyrics,musixmatch,kugou,lrclib,unison","lyricsDisabledProviders":"","paxsenixAppleMusic":true,"paxsenixSpotify":true,"paxsenixMusixmatch":true,"romanizeJapanese":true,"romanizeKorean":true,"romanizeChinese":true,"romanizeHindi":true,"romanizeOther":true,"autoPlayNext":true,"restoreQueue":true,"preloadNextTrack":true,"localMediaFolder":"","searchSource":"online","hideExplicit":false,"hideVideo":false,"topSize":"fifty","miniSwipeSensitivity":"normal","trackSwipeAction":"off","streamingRegion":"RU","streamingLanguage":"ru","oauthClientId":"","oauthClientSecret":"","musixmatchApiKey":"","discordRichPresence":false,"discordApplicationId":"","lastVolume":1.0,"lastSpeed":1.0,"uiScale":0.0,"compactRows":false,"bypass":{"frontingEnabled":true,"frontHost":"www.google.com","fragmentation":"off","fragmentDelayMs":1,"proxyKind":"none","proxyHost":"","proxyPort":1080,"proxyUsername":"","proxyPassword":""},"autoDetectProxy":true,"sidebarCollapsed":false,"sidebarNavigation":false,"playerPanelEnabled":true,"progressBarStyle":"standard","playerBackgroundStyle":"gradient","liquidSpeed":1.0,"liquidScale":1.0,"liquidSaturation":1.0,"liquidColorSource":"artwork","disableBlur":false,"blurRadius":48.0,"visualizerEnabled":false,"visualizerStyle":"halo","liveCoverEnabled":false,"listeningStatsEnabled":true,"equalizerEnabled":false,"equalizerBands":"0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0","equalizerPresetId":"flat","skipSilence":false,"audioNormalization":false,"pauseOnDeviceMute":true,"volumeSliderStyle":"standard","miniPlayerBackgroundStyle":"theme","titleBarCentered":true,"titleBarMatchesBackground":false,"sponsorBlockEnabled":false,"sponsorBlockCategories":"sponsor,selfpromo,intro,outro,music_offtopic","playerInfoAlignment":"center"}';
+    r'{"themeMode":"system","colorSource":"seed","seedColorIndex":0,"useMaterialExpressive":true,"pureBlack":false,"paletteStyle":"tonal","fontPreference":"poppins","customFontPath":"","disableAnimations":false,"forceHighRefreshRate":false,"playerPanelWidth":280.0,"playerPanelMode":"queue","sidebarWidth":280.0,"lyricsSource":"auto","audioQuality":"high","lowDataMode":false,"streamClient":"auto","lyricsPlacement":"off","lyricsPlacementLast":"queue","lyricsTextScale":1.0,"lyricsLineSpacing":1.35,"lyricsLineBlur":true,"lyricsMode":"classic","lyricsAnimationStyle":"fade","lyricsActiveLineScale":0.0,"lyricsInactiveOpacity":1.0,"lyricsTextAlign":"left","lyricsColumnWidth":"normal","lyricsAutoScroll":true,"lyricsProviderOrder":"youlyPlus,betterLyrics,musixmatch,kugou,lrclib,unison","lyricsDisabledProviders":"","paxsenixAppleMusic":true,"paxsenixSpotify":true,"paxsenixMusixmatch":true,"romanizeJapanese":true,"romanizeKorean":true,"romanizeChinese":true,"romanizeHindi":true,"romanizeOther":true,"autoPlayNext":true,"restoreQueue":true,"preloadNextTrack":true,"localMediaFolder":"","searchSource":"online","hideExplicit":false,"hideVideo":false,"topSize":"fifty","miniSwipeSensitivity":"normal","trackSwipeAction":"off","streamingRegion":"RU","streamingLanguage":"ru","oauthClientId":"","oauthClientSecret":"","musixmatchApiKey":"","discordRichPresence":false,"discordApplicationId":"","lastVolume":1.0,"lastSpeed":1.0,"uiScale":0.0,"compactRows":false,"sidebarCollapsed":false,"sidebarNavigation":false,"playerPanelEnabled":true,"progressBarStyle":"standard","playerBackgroundStyle":"gradient","liquidSpeed":1.0,"liquidScale":1.0,"liquidSaturation":1.0,"liquidColorSource":"artwork","disableBlur":false,"blurRadius":48.0,"visualizerEnabled":false,"visualizerStyle":"halo","liveCoverEnabled":false,"listeningStatsEnabled":true,"equalizerEnabled":false,"equalizerBands":"0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0","equalizerPresetId":"flat","skipSilence":false,"audioNormalization":false,"pauseOnDeviceMute":true,"volumeSliderStyle":"standard","miniPlayerBackgroundStyle":"theme","titleBarCentered":true,"titleBarMatchesBackground":false,"sponsorBlockEnabled":false,"sponsorBlockCategories":"sponsor,selfpromo,intro,outro,music_offtopic","playerInfoAlignment":"center","canvasArtwork":false}';

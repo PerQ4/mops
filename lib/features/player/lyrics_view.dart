@@ -54,8 +54,13 @@ const List<double> _manualAlphaTable = <double>[1, 0.72, 0.56, 0.40, 0.28];
 /// То же для ноты-вставки: дальше третьей ступени она гаснет до
 /// `_inactiveAlpha`, а не до 0.10 как текст. Совсем погасшая нота теряла бы
 /// смысл — по ней видно, что в этом месте песни пауза, а не конец текста.
-const List<double> _interludeAlphaTable =
-    <double>[1, 0.52, 0.30, 0.18, _inactiveAlpha];
+const List<double> _interludeAlphaTable = <double>[
+  1,
+  0.52,
+  0.30,
+  0.18,
+  _inactiveAlpha,
+];
 
 /// Сторона квадрата с нотой (`LyricsV2.kt`, instrumental-строка: 48 dp).
 const double _interludeNoteSize = 48;
@@ -96,9 +101,6 @@ double tableValue(List<double> table, double index) {
 // Длительности и кривые анимаций строк (`LyricsV2.kt:600-617`) вынесены в
 // словарь движений — `AppMotion.lyricsLineScale` и соседние: так их можно
 // выключить одной настройкой, а не править здесь по одной.
-
-/// Оформление «караоке» (`LyricsV2.kt:1207-1228`).
-const double _wordFillEdgeDp = 8;
 
 /// Сглаживание позиции между обновлениями движка
 /// (`LyricsEnhanced.kt:118-121`): за кадр позиция доезжает сама, а к движку
@@ -318,21 +320,48 @@ class LyricsLook {
   bool get isEnhanced => mode == LyricsMode.enhanced;
 
   static const List<double> _classicAlpha = <double>[1, 0.52, 0.30, 0.18, 0.10];
-  static const List<double> _classicManualAlpha =
-      <double>[1, 0.72, 0.56, 0.40, 0.28];
+  static const List<double> _classicManualAlpha = <double>[
+    1,
+    0.72,
+    0.56,
+    0.40,
+    0.28,
+  ];
   static const List<double> _v2Alpha = <double>[1, 0.42, 0.24, 0.12, 0.06];
-  static const List<double> _v2ManualAlpha = <double>[1, 0.68, 0.52, 0.38, 0.26];
-  static const List<double> _enhancedAlpha = <double>[1, 0.48, 0.30, 0.16, 0.08];
-  static const List<double> _enhancedManualAlpha =
-      <double>[1, 0.70, 0.55, 0.40, 0.28];
+  static const List<double> _v2ManualAlpha = <double>[
+    1,
+    0.68,
+    0.52,
+    0.38,
+    0.26,
+  ];
+  static const List<double> _enhancedAlpha = <double>[
+    1,
+    0.48,
+    0.30,
+    0.16,
+    0.08,
+  ];
+  static const List<double> _enhancedManualAlpha = <double>[
+    1,
+    0.70,
+    0.55,
+    0.40,
+    0.28,
+  ];
 
   static const List<double> _classicBlur = <double>[0, 2, 5, 12];
   static const List<double> _v2Blur = <double>[0, 3, 8, 16];
   static const List<double> _enhancedBlur = <double>[0, 2.5, 6, 12];
 
   static const List<double> _v2Size = <double>[1.30, 0.84, 0.76, 0.70, 0.66];
-  static const List<double> _enhancedSize =
-      <double>[1.14, 0.88, 0.82, 0.76, 0.72];
+  static const List<double> _enhancedSize = <double>[
+    1.14,
+    0.88,
+    0.82,
+    0.76,
+    0.72,
+  ];
 
   /// Прозрачность строки по расстоянию до активной.
   double alpha(
@@ -351,8 +380,10 @@ class LyricsLook {
       table = manual ? _v2ManualAlpha : _v2Alpha;
     }
     // Настройка ослабляет только соседей: активная строка всегда полная.
-    return (tableValue(table, distance / step) * inactiveOpacity)
-        .clamp(0.0, 1.0);
+    return (tableValue(table, distance / step) * inactiveOpacity).clamp(
+      0.0,
+      1.0,
+    );
   }
 
   /// Размытие строки по расстоянию. Выключенная настройка размытия и ручная
@@ -426,11 +457,7 @@ class LyricsLook {
 
 /// Текст песни: синхронизированный (с автопрокруткой) или обычный.
 class LyricsView extends ConsumerStatefulWidget {
-  const LyricsView({
-    super.key,
-    required this.videoId,
-    this.compact = false,
-  });
+  const LyricsView({super.key, required this.videoId, this.compact = false});
 
   final String videoId;
 
@@ -503,8 +530,9 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     // важнее — если пользователь ввёл свои данные, ищем по ним.
     final Track? current = ref.watch(currentTrackProvider);
     final LyricsRequest? manual = ref.watch(
-      manualLyricsRequestsProvider
-          .select((Map<String, LyricsRequest> m) => m[widget.videoId]),
+      manualLyricsRequestsProvider.select(
+        (Map<String, LyricsRequest> m) => m[widget.videoId],
+      ),
     );
     final LyricsRequest request = manual ??
         ((current != null && current.id == widget.videoId)
@@ -515,9 +543,8 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     final LyricsSource selected =
         ref.watch(lyricsSourceOverrideProvider)[request.videoId] ??
             ref.watch(
-              settingsControllerProvider.select(
-                (AppSettings s) => s.lyricsSource,
-              ),
+              settingsControllerProvider
+                  .select((AppSettings s) => s.lyricsSource),
             );
 
     // Порядок источников из настроек: внутри одного типа синхронизации он
@@ -528,8 +555,9 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
       ),
     );
 
-    final AsyncValue<LyricsSearchState> searchAsync =
-        ref.watch(lyricsProvider(request));
+    final AsyncValue<LyricsSearchState> searchAsync = ref.watch(
+      lyricsProvider(request),
+    );
     final LyricsSearchState state =
         searchAsync.value ?? const LyricsSearchState();
 
@@ -538,22 +566,27 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
       lyricsEditsProvider.select((Map<String, String> m) => m[widget.videoId]),
     );
     final int offsetMs = ref.watch(
-      lyricsOffsetProvider.select((Map<String, int> m) => m[widget.videoId] ?? 0),
+      lyricsOffsetProvider.select(
+        (Map<String, int> m) => m[widget.videoId] ?? 0,
+      ),
     );
 
     // Выбранный вручную вариант текста: он авторитетнее и источника, и
     // «Авто» — это ровно тот текст, который пользователь нажал в списке.
     final LyricsPick? pick = ref.watch(
-      lyricsPickProvider
-          .select((Map<String, LyricsPick> m) => m[request.videoId]),
+      lyricsPickProvider.select(
+        (Map<String, LyricsPick> m) => m[request.videoId],
+      ),
     );
 
     // Что показываем: в «Авто» — лучший по механизму приоритета (сначала тип
     // синхронизации, затем порядок источников), иначе — ровно выбранную базу.
     // Пустота выбранной базы остаётся пустотой, подмены нет. Ручная правка
     // ложится поверх найденного текста.
-    final Lyrics? data =
-        _applyEdit(_resolve(state, selected, order, pick), edit);
+    final Lyrics? data = _applyEdit(
+      _resolve(state, selected, order, pick),
+      edit,
+    );
     final LyricsCandidate? shown = pick != null
         ? state.candidateById(pick.id)
         : selected == LyricsSource.auto
@@ -564,9 +597,8 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     // состоянии было бы рассинхронизацией, а строк в песне немного.
     final List<String> lineTexts = _lineTexts(data);
     final List<int> matches = _findMatches(lineTexts, _query);
-    final int cursor = matches.isEmpty
-        ? -1
-        : _matchCursor.clamp(0, matches.length - 1);
+    final int cursor =
+        matches.isEmpty ? -1 : _matchCursor.clamp(0, matches.length - 1);
     final _LyricsSearch search = _LyricsSearch(
       query: _query,
       currentLine: cursor >= 0 ? matches[cursor] : -1,
@@ -589,15 +621,17 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     );
     Map<int, String> romanized = const <int, String>{};
     if (romanization.isEnabled && lineTexts.isNotEmpty) {
-      romanized = ref.watch(
-            romanizationProvider(
-              RomanizationQuery(
-                videoId: widget.videoId,
-                options: romanization,
-                lines: lineTexts,
-              ),
-            ),
-          ).value ??
+      romanized = ref
+              .watch(
+                romanizationProvider(
+                  RomanizationQuery(
+                    videoId: widget.videoId,
+                    options: romanization,
+                    lines: lineTexts,
+                  ),
+                ),
+              )
+              .value ??
           const <int, String>{};
     }
 
@@ -611,8 +645,10 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
           searchOpen: _searchOpen,
           onToggleSearch: _toggleSearch,
           // Кнопки оффсета нужны только там, где есть времена: у обычного
-          // текста сдвигать нечего.
+          // текста сдвигать нечего. В компактном слоте (поверх обложки) для
+          // них нет ширины — поиск и меню важнее.
           showOffset: data?.isSynced ?? false,
+          compact: widget.compact,
         ),
         if (_searchOpen)
           _LyricsSearchBar(
@@ -628,8 +664,10 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
         Expanded(
           child: searchAsync.when(
             data: (LyricsSearchState value) {
-              final Lyrics? resolved =
-                  _applyEdit(_resolve(value, selected, order, pick), edit);
+              final Lyrics? resolved = _applyEdit(
+                _resolve(value, selected, order, pick),
+                edit,
+              );
               // Поиск ещё идёт и показывать нечего — честное ожидание вместо
               // пустого экрана: вариант может появиться в любой момент.
               if (resolved == null && value.loading) {
@@ -788,6 +826,7 @@ class _LyricsToolbar extends ConsumerWidget {
     required this.onToggleSearch,
     this.actualSource,
     this.showOffset = false,
+    this.compact = false,
   });
 
   final LyricsRequest request;
@@ -801,15 +840,17 @@ class _LyricsToolbar extends ConsumerWidget {
   /// Показывать ли кнопки сдвига синхронизации (есть ли времена).
   final bool showOffset;
 
+  /// Узкий слот: кнопки сдвига не помещаются в строку и скрываются.
+  final bool compact;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     final LyricsSource selected =
         ref.watch(lyricsSourceOverrideProvider)[request.videoId] ??
             ref.watch(
-              settingsControllerProvider.select(
-                (AppSettings s) => s.lyricsSource,
-              ),
+              settingsControllerProvider
+                  .select((AppSettings s) => s.lyricsSource),
             );
     final String label = actualSource ?? selected.label;
 
@@ -826,9 +867,10 @@ class _LyricsToolbar extends ConsumerWidget {
               label,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+              style: Theme.of(context)
+                  .textTheme
+                  .labelMedium
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ),
           IconButton(
@@ -837,7 +879,7 @@ class _LyricsToolbar extends ConsumerWidget {
             icon: Icon(searchOpen ? Icons.search_off : Icons.search),
             onPressed: onToggleSearch,
           ),
-          if (showOffset) _OffsetControls(videoId: request.videoId),
+          if (showOffset && !compact) _OffsetControls(videoId: request.videoId),
           LyricsMenuButton(request: request, iconSize: 20),
         ],
       ),
@@ -881,10 +923,10 @@ class _OffsetControls extends ConsumerWidget {
         if (offset != 0) ...<Widget>[
           Text(
             _offsetLabel(offset),
-            style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                  color: scheme.primary,
-                  fontWeight: FontWeight.w700,
-                ),
+            style: Theme.of(context)
+                .textTheme
+                .labelMedium
+                ?.copyWith(color: scheme.primary, fontWeight: FontWeight.w700),
           ),
           IconButton(
             tooltip: 'Сбросить сдвиг',
@@ -974,8 +1016,10 @@ class _LyricsSearchBar extends StatelessWidget {
                 isDense: true,
                 hintText: 'Поиск по тексту',
                 prefixIcon: const Icon(Icons.search, size: 18),
-                prefixIconConstraints:
-                    const BoxConstraints(minWidth: 40, minHeight: 36),
+                prefixIconConstraints: const BoxConstraints(
+                  minWidth: 40,
+                  minHeight: 36,
+                ),
                 suffixIcon: empty
                     ? null
                     : IconButton(
@@ -997,9 +1041,10 @@ class _LyricsSearchBar extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               counter,
-              style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                    color: scheme.onSurfaceVariant,
-                  ),
+              style: Theme.of(context)
+                  .textTheme
+                  .labelMedium
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ],
           IconButton(
@@ -1049,10 +1094,12 @@ List<InlineSpan> _highlightSpans(
     if (index > start) {
       spans.add(TextSpan(text: text.substring(start, index)));
     }
-    spans.add(TextSpan(
-      text: text.substring(index, index + needle.length),
-      style: matchStyle,
-    ));
+    spans.add(
+      TextSpan(
+        text: text.substring(index, index + needle.length),
+        style: matchStyle,
+      ),
+    );
     start = index + needle.length;
   }
   return spans;
@@ -1218,6 +1265,40 @@ List<_WordTiming> _wordTimingsFor(TimedLyric line, int lineEndMs) {
   });
 }
 
+/// Пословные времена для строки без разметки: делим текст по пробелам, а время
+/// строки распределяем пропорционально длине слов. Так «караоке» работает и на
+/// обычном LRC, где известно только начало строки.
+List<_WordTiming> _proportionalWordTimings(TimedLyric line, int lineEndMs) {
+  final List<String> parts = line.text
+      .split(RegExp(r'\s+'))
+      .where((String word) => word.isNotEmpty)
+      .toList(growable: false);
+  if (parts.isEmpty) return const <_WordTiming>[];
+
+  final int startMs = line.time.inMilliseconds;
+  final int spanMs = math.max(400, lineEndMs - startMs);
+  final int totalChars = parts.fold<int>(
+    0,
+    (int sum, String word) => sum + math.max(1, word.length),
+  );
+
+  final List<_WordTiming> result = <_WordTiming>[];
+  int passedChars = 0;
+  for (int i = 0; i < parts.length; i++) {
+    final int wordStart = startMs + (spanMs * passedChars / totalChars).round();
+    passedChars += math.max(1, parts[i].length);
+    final int wordEnd = startMs + (spanMs * passedChars / totalChars).round();
+    result.add(
+      _WordTiming(
+        text: parts[i],
+        startMs: wordStart,
+        endMs: math.max(wordStart + 1, wordEnd),
+      ),
+    );
+  }
+  return result;
+}
+
 /// Строка списка отображения: настоящая строка текста либо инструментальная
 /// вставка.
 ///
@@ -1342,8 +1423,7 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
 
   AnimationController? _scrollAnimation;
 
-  bool get _wordSynced =>
-      widget.lines.any((TimedLyric line) => line.hasWords);
+  bool get _wordSynced => widget.lines.any((TimedLyric line) => line.hasWords);
 
   int get _leadMs => _wordSynced ? _wordSyncLeadMs : _lrcLeadMs;
 
@@ -1399,11 +1479,9 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
       if (gapStart != null) {
         result.add(_DisplayLine(startMs: gapStart, endMs: start));
       }
-      result.add(_DisplayLine(
-        startMs: start,
-        endMs: _sungEndMs(i),
-        lineIndex: i,
-      ));
+      result.add(
+        _DisplayLine(startMs: start, endMs: _sungEndMs(i), lineIndex: i),
+      );
     }
     return result;
   }
@@ -1458,12 +1536,12 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
     // четвёркой: дальше разница всё равно не читается, а затухание стало бы
     // совсем плоским.
     final double step =
-        (viewport.size.height / _lineHeight / _phoneVisibleLines)
-            .clamp(1.0, 4.0);
+        (viewport.size.height / _lineHeight / _phoneVisibleLines).clamp(
+      1.0,
+      4.0,
+    );
 
-    if (first == _firstVisible &&
-        last == _lastVisible &&
-        step == _lineStep) {
+    if (first == _firstVisible && last == _lastVisible && step == _lineStep) {
       return;
     }
     setState(() {
@@ -1527,8 +1605,7 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
           drift < -_smoothMaxBackwardDriftMs) {
         _smoothMs = _engineMs.toDouble();
       } else {
-        final double correction =
-            (drift * _smoothDriftCorrection).clamp(
+        final double correction = (drift * _smoothDriftCorrection).clamp(
           -_smoothMaxCorrectionPerFrameMs,
           _smoothMaxCorrectionPerFrameMs,
         );
@@ -1575,8 +1652,9 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
     if (lineContext == null) return null;
     final RenderObject? renderObject = lineContext.findRenderObject();
     if (renderObject == null) return null;
-    final RenderAbstractViewport viewport =
-        RenderAbstractViewport.of(renderObject);
+    final RenderAbstractViewport viewport = RenderAbstractViewport.of(
+      renderObject,
+    );
     return viewport.getOffsetToReveal(renderObject, _viewportAnchor).offset;
   }
 
@@ -1625,11 +1703,14 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
     // ровно как `MANUAL_SCROLL_TIMEOUT_MS` в `LyricsV2.kt`. При выключенной
     // автопрокрутке только снимаем приглушение: список остаётся там, куда его
     // поставил человек.
-    _manualTimer = Timer(const Duration(milliseconds: _manualScrollTimeoutMs), () {
-      if (!mounted) return;
-      setState(() => _manualScrolling = false);
-      if (_autoScroll) _scrollTo(_activeIndex.value);
-    });
+    _manualTimer = Timer(
+      const Duration(milliseconds: _manualScrollTimeoutMs),
+      () {
+        if (!mounted) return;
+        setState(() => _manualScrolling = false);
+        if (_autoScroll) _scrollTo(_activeIndex.value);
+      },
+    );
   }
 
   void _resumeAutoScroll() {
@@ -1684,16 +1765,25 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
     return end;
   }
 
-  List<_WordTiming> _wordTimings(int index) =>
-      _wordTimingsFor(widget.lines[index], _lineEndMs(index));
+  /// Времена слов для строки: настоящие из TTML/QRC, а без разметки —
+  /// выведенные из времени строки, чтобы подсветка шла по словам всегда.
+  List<_WordTiming> _wordTimings(int index) {
+    final TimedLyric line = widget.lines[index];
+    if (line.hasWords) return _wordTimingsFor(line, _lineEndMs(index));
+    // Время строки не растягиваем за её конец: иначе слова продолжали бы
+    // наливаться, когда уже поётся следующая строка.
+    final int end = math.min(_sungEndMs(index), _lineEndMs(index));
+    return _proportionalWordTimings(line, end);
+  }
 
   @override
   Widget build(BuildContext context) {
     // Позицию и признак воспроизведения слушаем, но не перестраиваемся на
     // каждое обновление: список трогаем только при смене активной строки.
     ref.listen<int>(
-      playerControllerProvider
-          .select((PlayerUiState s) => s.playback.position.inMilliseconds),
+      playerControllerProvider.select(
+        (PlayerUiState s) => s.playback.position.inMilliseconds,
+      ),
       (int? _, int next) => _engineMs = next,
     );
     ref.listen<bool>(
@@ -1752,8 +1842,10 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
         final double growth = math.max(1, look.activeScale);
         final double configured =
             lyrics.lyricsColumnWidth.maxWidth ?? double.infinity;
-        final double columnWidth =
-            math.max(1, math.min(configured, room / growth));
+        final double columnWidth = math.max(
+          1,
+          math.min(configured, room / growth),
+        );
 
         return ValueListenableBuilder<int>(
           valueListenable: _activeIndex,
@@ -1804,10 +1896,12 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
                               // чтобы попасть в её начало, сдвигаем и цель перемотки.
                               onSeek: () => ref
                                   .read(playerControllerProvider.notifier)
-                                  .seek(Duration(
-                                    milliseconds:
-                                        _display[i].startMs + widget.offsetMs,
-                                  )),
+                                  .seek(
+                                    Duration(
+                                      milliseconds:
+                                          _display[i].startMs + widget.offsetMs,
+                                    ),
+                                  ),
                             )
                           else
                             _LyricLine(
@@ -1818,13 +1912,15 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
                               // подсветке: строка становится активной на `время + оффсет`.
                               onTap: () => ref
                                   .read(playerControllerProvider.notifier)
-                                  .seek(Duration(
-                                    milliseconds: widget
-                                            .lines[_display[i].lineIndex]
-                                            .time
-                                            .inMilliseconds +
-                                        widget.offsetMs,
-                                  )),
+                                  .seek(
+                                    Duration(
+                                      milliseconds: widget
+                                              .lines[_display[i].lineIndex]
+                                              .time
+                                              .inMilliseconds +
+                                          widget.offsetMs,
+                                    ),
+                                  ),
                               index: _display[i].lineIndex,
                               line: widget.lines[_display[i].lineIndex],
                               active: i == active,
@@ -1979,10 +2075,7 @@ class _LyricLine extends StatelessWidget {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     // Между строками — `lineSpacing * 8`, где lineSpacing по умолчанию 1.3
     // (`LyricsV2.kt:677-679`).
-    final EdgeInsets padding = EdgeInsets.only(
-      top: first ? 0 : 10,
-      bottom: 10,
-    );
+    final EdgeInsets padding = EdgeInsets.only(top: first ? 0 : 10, bottom: 10);
     // Вся раскладка строки — из одного расчёта: кегль там не зависит от
     // активности и расстояния, поэтому смена активной строки не меняет
     // габарит и список стоит на месте.
@@ -2046,11 +2139,8 @@ class _LyricLine extends StatelessWidget {
                   duration: profile.enter.duration,
                   curve: profile.enter.curve,
                   child: buildContent(alpha, blur),
-                  builder: (
-                    BuildContext context,
-                    double scaleValue,
-                    Widget? child,
-                  ) {
+                  builder:
+                      (BuildContext context, double scaleValue, Widget? child) {
                     // Романизация идёт отдельной строкой под оригиналом: мельче
                     // и приглушённее, чтобы латиница оставалась подсказкой, а не
                     // заменяла текст песни. Внутри масштаба — чтобы её высота
@@ -2072,8 +2162,9 @@ class _LyricLine extends StatelessWidget {
                                   height: look.lineSpacing,
                                   fontSize: fontSize * 0.7,
                                   fontWeight: FontWeight.w500,
-                                  color: scheme.onSurface
-                                      .withValues(alpha: alpha * 0.7),
+                                  color: scheme.onSurface.withValues(
+                                    alpha: alpha * 0.7,
+                                  ),
                                 ),
                               ),
                             ],
@@ -2142,32 +2233,21 @@ class _LyricLine extends StatelessWidget {
     );
   }
 
-  /// Активная строка с пословными временами: слова наливаются по мере пения.
+  /// Активная строка: слова наливаются по мере пения. Времена слов приходят
+  /// из разметки, а без неё — из времени строки (`_proportionalWordTimings`).
   Widget _karaoke(ColorScheme scheme) {
-    return ValueListenableBuilder<int>(
-      valueListenable: positionMs,
-      builder: (BuildContext context, int pos, Widget? _) {
-        final Color dim = scheme.onSurface.withValues(alpha: _inactiveAlpha);
-        final Color full = scheme.onSurface;
-        return RepaintBoundary(
-          child: Wrap(
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: <Widget>[
-              for (final _WordTiming word in words)
-                _KaraokeWord(
-                  word: word,
-                  positionMs: pos,
-                  dimColor: dim,
-                  fullColor: full,
-                  baseSize: baseSize,
-                  bounceFactor: look.profile.wordBounce,
-                  glowFactor: look.profile.wordGlow,
-                  lineSpacing: look.lineSpacing,
-                ),
-            ],
-          ),
-        );
-      },
+    return _KaraokeLine(
+      words: words,
+      positionMs: positionMs,
+      baseStyle: TextStyle(
+        height: look.lineSpacing,
+        fontSize: baseSize,
+        fontWeight: look.weight(true),
+      ),
+      dimColor: scheme.onSurfaceVariant,
+      fullColor: scheme.primary,
+      textAlign: look.isCentered ? TextAlign.center : TextAlign.start,
+      glowFactor: look.profile.wordGlow,
     );
   }
 }
@@ -2251,10 +2331,7 @@ class _InterludeLine extends StatelessWidget {
   Widget build(BuildContext context) {
     final ColorScheme scheme = Theme.of(context).colorScheme;
     // Отступы как у обычной строки — иначе список прыгал бы на месте вставки.
-    final EdgeInsets padding = EdgeInsets.only(
-      top: first ? 0 : 10,
-      bottom: 10,
-    );
+    final EdgeInsets padding = EdgeInsets.only(top: first ? 0 : 10, bottom: 10);
     final double targetAlpha = _alpha;
     final double targetBlur = look.blur(
       distance,
@@ -2289,16 +2366,19 @@ class _InterludeLine extends StatelessWidget {
                   builder: (BuildContext context, int pos, Widget? _) =>
                       _FillNote(
                     fraction: _fillFraction(pos),
-                    dimColor:
-                        scheme.onSurface.withValues(alpha: _inactiveAlpha),
+                    dimColor: scheme.onSurface.withValues(
+                      alpha: _inactiveAlpha,
+                    ),
                     fullColor: scheme.onSurface,
                     onTap: onSeek,
                   ),
                 );
                 final Widget filtered = blur > 0.1
                     ? ImageFiltered(
-                        imageFilter:
-                            ui.ImageFilter.blur(sigmaX: blur, sigmaY: blur),
+                        imageFilter: ui.ImageFilter.blur(
+                          sigmaX: blur,
+                          sigmaY: blur,
+                        ),
                         child: note,
                       )
                     : note;
@@ -2310,11 +2390,8 @@ class _InterludeLine extends StatelessWidget {
                   ),
                   duration: profile.enter.duration,
                   curve: profile.enter.curve,
-                  builder: (
-                    BuildContext context,
-                    double scaleValue,
-                    Widget? child,
-                  ) {
+                  builder:
+                      (BuildContext context, double scaleValue, Widget? child) {
                     return Opacity(
                       opacity: alpha.clamp(0.0, 1.0),
                       child: Transform.scale(
@@ -2378,10 +2455,9 @@ class _EnhancedFocus extends StatelessWidget {
         final TimedLyric? line = current != null && !current.isInstrumental
             ? lines[current.lineIndex]
             : null;
-        final String? latin =
-            current != null && !current.isInstrumental
-                ? romanized[current.lineIndex]
-                : null;
+        final String? latin = current != null && !current.isInstrumental
+            ? romanized[current.lineIndex]
+            : null;
         final _DisplayLine? next =
             valid && active + 1 < display.length ? display[active + 1] : null;
         final String? nextText = next != null && !next.isInstrumental
@@ -2501,8 +2577,8 @@ class _EnhancedFocus extends StatelessWidget {
     );
   }
 
-  /// Крупная активная строка: караоке, если есть пословные времена, иначе —
-  /// обычный текст с подсветкой поиска.
+  /// Крупная активная строка: «караоке» по словам, а во время поиска —
+  /// обычный текст с подсветкой совпадения.
   Widget _text(
     ColorScheme scheme,
     TimedLyric line,
@@ -2511,29 +2587,17 @@ class _EnhancedFocus extends StatelessWidget {
   ) {
     final List<_WordTiming> words = wordsFor(lineIndex);
     if (words.isNotEmpty && !search.isActive) {
-      return RepaintBoundary(
-        child: ValueListenableBuilder<int>(
-          valueListenable: positionMs,
-          builder: (BuildContext context, int pos, Widget? _) {
-            return Wrap(
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: <Widget>[
-                for (final _WordTiming word in words)
-                  _KaraokeWord(
-                    word: word,
-                    positionMs: pos,
-                    dimColor:
-                        scheme.onSurface.withValues(alpha: _inactiveAlpha),
-                    fullColor: scheme.onSurface,
-                    baseSize: fontSize,
-                    bounceFactor: look.profile.wordBounce,
-                    glowFactor: look.profile.wordGlow,
-                    lineSpacing: look.lineSpacing,
-                  ),
-              ],
-            );
-          },
+      return _KaraokeLine(
+        words: words,
+        positionMs: positionMs,
+        baseStyle: TextStyle(
+          height: look.lineSpacing,
+          fontSize: fontSize,
+          fontWeight: FontWeight.w800,
         ),
+        dimColor: scheme.onSurfaceVariant,
+        fullColor: scheme.primary,
+        glowFactor: look.profile.wordGlow,
       );
     }
 
@@ -2694,12 +2758,9 @@ class _NoteFillPainter extends CustomPainter {
     // Заливка — та же нота полным цветом, обрезанная снизу: залитая часть
     // растёт снизу вверх, как уровень.
     canvas.save();
-    canvas.clipRect(Rect.fromLTRB(
-      0,
-      size.height * (1 - fraction),
-      size.width,
-      size.height,
-    ));
+    canvas.clipRect(
+      Rect.fromLTRB(0, size.height * (1 - fraction), size.width, size.height),
+    );
     _paintGlyph(canvas, size, fullColor);
     canvas.restore();
   }
@@ -2734,119 +2795,102 @@ class _NoteFillPainter extends CustomPainter {
       oldDelegate.fullColor != fullColor;
 }
 
-/// Слово «караоке»: приглушённая подложка и заливка слева направо с мягким
-/// краем (`LyricsV2.kt AnimatedWordV2`), плюс лёгкий подскок и свечение.
-class _KaraokeWord extends StatelessWidget {
-  const _KaraokeWord({
-    required this.word,
+/// Строка «караоке»: каждое слово — отдельный участок [TextSpan], цвет которого
+/// ведёт от приглушённого к primary по прогрессу слова. Поэтому строка
+/// наливается слово за словом, а не целиком. Позиция приходит из общего
+/// источника — свой таймер с опросом не нужен.
+class _KaraokeLine extends StatelessWidget {
+  const _KaraokeLine({
+    required this.words,
     required this.positionMs,
+    required this.baseStyle,
     required this.dimColor,
     required this.fullColor,
-    required this.baseSize,
-    required this.bounceFactor,
-    required this.glowFactor,
-    required this.lineSpacing,
+    this.textAlign = TextAlign.start,
+    this.glowFactor = 1,
   });
 
-  final _WordTiming word;
-  final int positionMs;
+  final List<_WordTiming> words;
+  final ValueNotifier<int> positionMs;
+
+  /// Базовый стиль строки: кегль, межстрочный интервал, начертание.
+  final TextStyle baseStyle;
+
+  /// Цвет ещё не пропетого слова.
   final Color dimColor;
+
+  /// Цвет пропетого слова.
   final Color fullColor;
-  final double baseSize;
 
-  /// Множители движения из выбранного стиля анимации (задача 3.2).
-  final double bounceFactor;
+  final TextAlign textAlign;
+
+  /// Множитель свечения поющегося слова из профиля анимации.
   final double glowFactor;
-
-  /// Межстрочный интервал — общий со строкой, чтобы слова не «прыгали»
-  /// относительно оригинала.
-  final double lineSpacing;
 
   @override
   Widget build(BuildContext context) {
-    final int duration = math.max(1, word.endMs - word.startMs);
-    final bool complete = positionMs >= word.endMs;
-    final bool singing = positionMs >= word.startMs && positionMs < word.endMs;
-    final double progress = complete
-        ? 1
-        : (positionMs <= word.startMs
-            ? 0
-            : ((positionMs - word.startMs) / duration).clamp(0.0, 1.0));
+    // Анимации выключены — подсветка без интерполяции: слово загорается сразу
+    // на своей метке. Учитываем и системную настройку, и настройку приложения.
+    final bool smooth = !MediaQuery.disableAnimationsOf(context) &&
+        !AppMotion.animationsDisabled;
 
-    // Подскок: базовый масштаб +1.5% и подъём до -4 px на пике слова
-    // (`LyricsV2.kt:1206-1212`). Стиль меняет только амплитуду.
-    final double sinProgress = math.sin(progress * math.pi);
-    final double wordScale = 1 + 0.015 * bounceFactor * sinProgress;
-    final double floatY = singing ? -4 * bounceFactor * sinProgress : 0;
-
-    // Свечение только у поющегося слова, максимум к половине слова
-    // (`LyricsV2.kt:1223-1228`).
-    final double glowProgress = math.min(1, progress * 2);
-    final double glowAlpha = singing ? glowProgress * 0.45 * glowFactor : 0;
-    final double glowRadius = singing ? glowProgress * 12 * glowFactor : 0;
-
-    final TextStyle baseStyle = TextStyle(
-      height: lineSpacing,
-      fontSize: baseSize,
-      fontWeight: FontWeight.w800,
-      color: dimColor,
-      fontFamily: DefaultTextStyle.of(context).style.fontFamily,
+    return RepaintBoundary(
+      child: ValueListenableBuilder<int>(
+        valueListenable: positionMs,
+        builder: (BuildContext context, int pos, Widget? _) {
+          return Text.rich(
+            TextSpan(children: _spans(pos, smooth)),
+            style: baseStyle.copyWith(color: dimColor),
+            textAlign: textAlign,
+          );
+        },
+      ),
     );
-    final TextStyle fullStyle = baseStyle.copyWith(
-      color: fullColor,
-      shadows: glowAlpha > 0
-          ? <Shadow>[
-              Shadow(
-                color: fullColor.withValues(alpha: glowAlpha),
-                blurRadius: math.max(1, glowRadius),
-              ),
-            ]
-          : null,
-    );
-
-    // Пробел после слова сохраняем — иначе слова слиплись бы.
-    final String text = '${word.text} ';
-
-    Widget content = Stack(
-      // Свечение и подскок выходят за границы слова — не обрезаем их.
-      clipBehavior: Clip.none,
-      children: <Widget>[
-        Text(text, style: baseStyle),
-        if (complete)
-          Text(text, style: fullStyle)
-        else if (singing)
-          ShaderMask(
-            blendMode: BlendMode.modulate,
-            shaderCallback: (Rect bounds) => _sweepShader(bounds, progress),
-            child: Text(text, style: fullStyle),
-          ),
-      ],
-    );
-
-    content = Transform.translate(
-      offset: Offset(0, floatY),
-      child: Transform.scale(scale: wordScale, child: content),
-    );
-    return content;
   }
 
-  /// Градиент заливки: непрозрачно до `progress` слова, затем мягкий край
-  /// шириной `_wordFillEdgeDp` (`LyricsV2.kt:1309-1329`).
-  Shader _sweepShader(Rect bounds, double progress) {
-    final double width = math.max(1, bounds.width);
-    final double edge = math.min(_wordFillEdgeDp, width);
-    final double center = progress * width;
-    final double softStart = ((center - edge / 2) / width).clamp(0.0, 1.0);
-    final double softEnd = ((center + edge / 2) / width).clamp(0.0, 1.0);
-    return LinearGradient(
-      begin: Alignment.centerLeft,
-      end: Alignment.centerRight,
-      colors: const <Color>[Colors.white, Colors.white, Colors.transparent],
-      stops: <double>[
-        0,
-        softStart,
-        math.min(1, math.max(softEnd, softStart + 0.001)),
-      ],
-    ).createShader(bounds);
+  /// Участки строки: слово и отделяющий его пробел.
+  List<InlineSpan> _spans(int pos, bool smooth) {
+    return List<InlineSpan>.generate(words.length, (int i) {
+      final _WordTiming word = words[i];
+      final double progress = _progress(word, pos);
+      final bool singing = progress > 0 && progress < 1;
+
+      // Пружина: expressive-кривая даёт «отдачу», но за цель цвет не уводим.
+      final double eased = smooth
+          ? MotionCurve.expressiveSpatial.transform(progress).clamp(0.0, 1.0)
+          : (progress > 0 ? 1 : 0);
+
+      // Свечение только у поющегося слова, максимум к половине слова
+      // (`LyricsV2.kt:1223-1228`).
+      final double glow =
+          smooth && singing ? math.min(1, progress * 2) * glowFactor : 0;
+
+      final bool last = i == words.length - 1;
+      return TextSpan(
+        // Пробел после слова сохраняем — иначе слова слиплись бы.
+        text: last ? word.text : '${word.text} ',
+        style: TextStyle(
+          color: Color.lerp(dimColor, fullColor, eased),
+          // Активное слово чуть жирнее — видно, какое поётся сейчас.
+          fontWeight: singing ? FontWeight.w700 : null,
+          shadows: glow > 0
+              ? <Shadow>[
+                  Shadow(
+                    color: fullColor.withValues(alpha: glow * 0.45),
+                    blurRadius: math.max(1, glow * 12),
+                  ),
+                ]
+              : null,
+        ),
+      );
+    });
+  }
+
+  /// Прогресс слова 0…1 по текущей позиции.
+  double _progress(_WordTiming word, int pos) {
+    if (pos <= word.startMs) return 0;
+    if (pos >= word.endMs) return 1;
+    final int duration = math.max(1, word.endMs - word.startMs);
+    return ((pos - word.startMs) / duration).clamp(0.0, 1.0);
   }
 }

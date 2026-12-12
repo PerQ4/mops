@@ -29,6 +29,31 @@ enum LyricsSource {
   );
 }
 
+/// Где показывать текст песни.
+///
+/// Раньше это был булев флаг `showLyricsInPlayer`: включён — текст стоял на
+/// месте очереди, выключен — его не было. Мест у текста два, и они не
+/// совмещаются: текст занимает либо место очереди, либо место обложки.
+enum LyricsPlacement {
+  off('Выключен', 'Текст не показывается — видны очередь и обложка'),
+  queue('Вместо очереди', 'Текст занимает место списка очереди'),
+  artwork(
+    'Вместо обложки',
+    'Текст занимает место крупной обложки и визуализатора',
+  );
+
+  const LyricsPlacement(this.label, this.description);
+
+  final String label;
+  final String description;
+
+  static LyricsPlacement fromName(String? name) =>
+      LyricsPlacement.values.firstWhere(
+    (LyricsPlacement v) => v.name == name,
+    orElse: () => LyricsPlacement.off,
+  );
+}
+
 /// Режим отображения текста песни (задача 3.1).
 ///
 /// Классический — прежний вид: строки одного размера, активная выделена
@@ -205,11 +230,45 @@ List<LyricsSource> _parseLyricsOrder(List<String>? names) {
   return parsed.isEmpty ? kDefaultLyricsOrder : parsed;
 }
 
+/// Место текста из сохранённых настроек.
+///
+/// Старый ключ `showLyricsInPlayer: true` означал «текст на месте очереди» —
+/// читаем его как [LyricsPlacement.queue], иначе после обновления включённый
+/// текст у пользователя пропал бы. Неизвестное значение нового ключа —
+/// [LyricsPlacement.off]: испорченное поле не должно ронять запуск.
+LyricsPlacement _parsePlacement(Map<String, dynamic> json) {
+  final Object? value = json['lyricsPlacement'];
+  if (value is String) {
+    for (final LyricsPlacement placement in LyricsPlacement.values) {
+      if (placement.name == value) return placement;
+    }
+    return LyricsPlacement.off;
+  }
+  if (value != null) return LyricsPlacement.off;
+  return readBool(json['showLyricsInPlayer'], false)
+      ? LyricsPlacement.queue
+      : LyricsPlacement.off;
+}
+
+/// Последний включённый вариант: «выключено» им быть не может — кнопка
+/// «Показать текст» должна включать что-то видимое.
+LyricsPlacement _parseLastPlacement(Object? value) {
+  final LyricsPlacement last = readEnumByName(
+    value,
+    LyricsPlacement.values,
+    LyricsPlacement.queue,
+  );
+  return last == LyricsPlacement.off ? LyricsPlacement.queue : last;
+}
+
 /// Тексты песен: источник, вид, анимация, романизация и каталоги Paxsenix.
 class LyricsSettings {
   const LyricsSettings({
     this.lyricsSource = LyricsSource.auto,
-    this.showLyricsInPlayer = true,
+    // Место текста по умолчанию — «выключено»: текст ищется только когда о
+    // нём попросили. Старое сохранение с включённым флагом мигрирует ниже.
+    this.lyricsPlacement = LyricsPlacement.off,
+    this.lyricsPlacementLast = LyricsPlacement.queue,
     this.lyricsTextScale = 1.0,
     this.lyricsLineSpacing = 1.35,
     this.lyricsLineBlur = true,
@@ -244,7 +303,12 @@ class LyricsSettings {
   /// Откуда брать текст песни.
   final LyricsSource lyricsSource;
 
-  final bool showLyricsInPlayer;
+  /// Где показывать текст песни (см. [LyricsPlacement]).
+  final LyricsPlacement lyricsPlacement;
+
+  /// Последнее включённое место текста: кнопка «Показать текст» возвращает
+  /// именно его, а не всегда очередь.
+  final LyricsPlacement lyricsPlacementLast;
 
   /// Множитель размера текста песни (0.8–1.4). Позволяет крупнее показывать
   /// слова, не меняя системный масштаб всего интерфейса.
@@ -355,7 +419,8 @@ class LyricsSettings {
 
   LyricsSettings copyWith({
     LyricsSource? lyricsSource,
-    bool? showLyricsInPlayer,
+    LyricsPlacement? lyricsPlacement,
+    LyricsPlacement? lyricsPlacementLast,
     double? lyricsTextScale,
     double? lyricsLineSpacing,
     bool? lyricsLineBlur,
@@ -379,7 +444,8 @@ class LyricsSettings {
   }) {
     return LyricsSettings(
       lyricsSource: lyricsSource ?? this.lyricsSource,
-      showLyricsInPlayer: showLyricsInPlayer ?? this.showLyricsInPlayer,
+      lyricsPlacement: lyricsPlacement ?? this.lyricsPlacement,
+      lyricsPlacementLast: lyricsPlacementLast ?? this.lyricsPlacementLast,
       lyricsTextScale: lyricsTextScale ?? this.lyricsTextScale,
       lyricsLineSpacing: lyricsLineSpacing ?? this.lyricsLineSpacing,
       lyricsLineBlur: lyricsLineBlur ?? this.lyricsLineBlur,
@@ -407,7 +473,8 @@ class LyricsSettings {
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'lyricsSource': lyricsSource.name,
-    'showLyricsInPlayer': showLyricsInPlayer,
+    'lyricsPlacement': lyricsPlacement.name,
+    'lyricsPlacementLast': lyricsPlacementLast.name,
     'lyricsTextScale': lyricsTextScale,
     'lyricsLineSpacing': lyricsLineSpacing,
     'lyricsLineBlur': lyricsLineBlur,
@@ -441,7 +508,8 @@ class LyricsSettings {
         LyricsSource.values,
         LyricsSource.auto,
       ),
-      showLyricsInPlayer: readBool(json['showLyricsInPlayer'], true),
+      lyricsPlacement: _parsePlacement(json),
+      lyricsPlacementLast: _parseLastPlacement(json['lyricsPlacementLast']),
       lyricsTextScale: readDouble(json['lyricsTextScale'], 1.0),
       lyricsLineSpacing: readDouble(json['lyricsLineSpacing'], 1.35),
       lyricsLineBlur: readBool(json['lyricsLineBlur'], true),

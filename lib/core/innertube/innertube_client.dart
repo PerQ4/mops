@@ -352,6 +352,54 @@ class InnerTubeClient {
     );
   }
 
+  /// Канвас трека — короткое зацикленное видео вместо обложки.
+  ///
+  /// Почему запрос идёт не в InnerTube: канваса там нет. У ArchiveTune
+  /// (`CanvasArtworkRepository` → `ArchiveTuneCanvas`) адрес берётся из
+  /// отдельного сервиса `https://artwork.boidu.dev/` по паре «песня +
+  /// исполнитель», а `player`/`next` YouTube Music такого поля не отдают.
+  /// Повторяем ровно этот запрос — и тем же HTTP-клиентом, что и остальные
+  /// вызовы: он уже представляется браузером и держит общий пул соединений.
+  ///
+  /// `null` — нормальный ответ: канваса у трека нет либо сервис недоступен.
+  /// Различать эти случаи вызывающему не нужно — на экране остаётся обложка.
+  Future<CanvasClip?> canvasClip({
+    required String title,
+    required String artist,
+    String? storefront,
+    bool forceRefresh = false,
+  }) async {
+    // Пустые имена сервис всё равно отвергнет — не тратим на них запрос.
+    if (title.trim().isEmpty || artist.trim().isEmpty) return null;
+
+    final Uri uri = Uri.parse(kCanvasArtworkService).replace(
+      queryParameters: <String, String>{
+        's': title.trim(),
+        'a': artist.trim(),
+        if (storefront != null && storefront.trim().isNotEmpty)
+          'storefront': storefront.trim().toLowerCase(),
+      },
+    );
+
+    try {
+      final http.Response res = await _http
+          .get(
+            uri,
+            headers: <String, String>{
+              'User-Agent': _userAgent,
+              'Accept': 'application/json',
+              if (forceRefresh) 'Cache-Control': 'no-cache',
+            },
+          )
+          .timeout(const Duration(seconds: 18));
+      if (res.statusCode != 200) return null;
+      return canvasClipFromJson(jsonDecode(utf8.decode(res.bodyBytes)));
+    } on Object {
+      // Сеть, таймаут, битый JSON — для обложки это одно и то же: канваса нет.
+      return null;
+    }
+  }
+
   /// Мутации (лайк, подписка, плейлисты) — всегда требуют входа.
   Future<Map<String, dynamic>> mutate(
     String endpoint,
@@ -561,3 +609,234 @@ class InnerTubeException implements Exception {
   @override
   String toString() => message;
 }
+
+// ---------------------------------------------------------------------------
+// Canvas — анимированная обложка трека
+// ---------------------------------------------------------------------------
+
+/// Сервис канвасов (artwork API BetterLyrics).
+///
+/// Тот же адрес, что у ArchiveTune (`ArchiveTuneCanvas.BASE_URL`). Запрос —
+/// обычный GET с парой `s` (песня) и `a` (исполнитель); ответ — JSON с
+/// адресами видео канваса.
+const String kCanvasArtworkService = 'https://artwork.boidu.dev/';
+
+/// Канвас трека: зацикленное видео, которым заменяется обложка.
+class CanvasClip {
+  const CanvasClip({
+    required this.videoUrl,
+    this.remoteVideoUrl,
+    this.song,
+    this.artist,
+  });
+
+  /// Что играть: обычно скачанный файл (`file:`), если его уже успели
+  /// сохранить, иначе сетевой адрес.
+  final String videoUrl;
+
+  /// Сетевой адрес клипа, если [videoUrl] — локальный файл.
+  ///
+  /// Нужен запасом: WebView2 может отказаться открывать файл (`file:` из
+  /// `file:`-страницы), и тогда страница сама переключается на этот адрес.
+  final String? remoteVideoUrl;
+
+  /// Название и исполнитель из ответа сервиса — по ним проверяем, что
+  /// канвас принадлежит запрошенному треку, а не похожему.
+  final String? song;
+  final String? artist;
+}
+
+/// Разбирает ответ сервиса канвасов.
+///
+/// Поля повторяют модель ArchiveTune (`CanvasArtwork`): `animated` — готовое
+/// видео канваса, `videoUrl` — оно же в старом ответе, `*Vertical` — книжный
+/// вариант. Берём первый пригодный: вертикальный канвас в квадратную обложку
+/// вписывается хуже обычного.
+CanvasClip? canvasClipFromJson(Object? decoded) {
+  final Map<String, dynamic>? json = _canvasObject(decoded);
+  if (json == null) return null;
+
+  final String? url = _canvasVideoUrl(json['animated']) ??
+      _canvasVideoUrl(json['videoUrl']) ??
+      _canvasVideoUrl(json['animatedVertical']) ??
+      _canvasVideoUrl(json['videoUrlVertical']);
+  if (url == null) return null;
+
+  return CanvasClip(
+    videoUrl: url,
+    song: _canvasText(json['name']),
+    artist: _canvasText(json['artist']),
+  );
+}
+
+/// Достаёт объект канваса из ответа.
+///
+/// Сервис отвечает самим объектом, но если однажды завернёт его в конверт
+/// (`data`, `canvas`, `artwork`, `result`), разбор не должен ломаться.
+Map<String, dynamic>? _canvasObject(Object? decoded) {
+  if (decoded is! Map) return null;
+  for (final String key in <String>['data', 'canvas', 'artwork', 'result']) {
+    final Object? nested = decoded[key];
+    if (nested is Map) return Map<String, dynamic>.from(nested);
+  }
+  return Map<String, dynamic>.from(decoded);
+}
+
+/// Пригоден ли адрес для `<video>`.
+///
+/// HLS (`*.m3u8`) отбрасываем: WebView2 не умеет его нативно, а терять
+/// канвас целиком из-за формата дешевле, чем показывать чёрный квадрат.
+String? _canvasVideoUrl(Object? raw) {
+  if (raw is! String) return null;
+  final String value = raw.trim();
+  if (value.isEmpty) return null;
+  final Uri? uri = Uri.tryParse(value);
+  if (uri == null || !uri.hasAuthority || uri.host.isEmpty) return null;
+  if (uri.scheme != 'https' && uri.scheme != 'http') return null;
+  if (uri.path.toLowerCase().contains('.m3u8')) return null;
+  return uri.toString();
+}
+
+String? _canvasText(Object? raw) {
+  if (raw is! String) return null;
+  final String value = raw.trim();
+  return value.isEmpty ? null : value;
+}
+
+/// Название песни для запроса канваса — как `normalizeCanvasSongTitle` у
+/// ArchiveTune.
+///
+/// YouTube Music подписывает треки «(Official Video)», «[Remastered]» и
+/// подобным, а сервис канвасов ищет по чистому названию. Убираем хвосты,
+/// которые к названию песни не относятся, но название в скобках оставляем:
+/// «(Don't Fear) The Reaper» — это часть имени, а не пометка.
+String canvasSongTitle(String raw) {
+  String value = raw
+      // Квадратные скобки — всегда пометки: «[Remastered 2011]».
+      .replaceAll(RegExp(r'\s*\[[^\]]*]'), '');
+  // Круглые скобки убираем, только если внутри квалификатор.
+  value = value.replaceAllMapped(_canvasBracket, (Match match) {
+    final String inner = match.group(1)?.trim() ?? '';
+    return _canvasIsQualifier(inner) ? '' : match.group(0)!;
+  });
+  // Хвост через дефис: «Song - Official Video», «Song - 2011 Remastered».
+  final RegExpMatch? dash =
+      RegExp(r'\s[-–—]\s[^-–—]*$').firstMatch(value);
+  if (dash != null) {
+    final String tail = dash.group(0)!.replaceFirst(RegExp(r'^\s[-–—]\s'), '');
+    if (_canvasIsQualifier(tail)) value = value.substring(0, dash.start);
+  }
+  value = value.replaceAll(RegExp(r'\s+'), ' ').trim();
+  value = value.replaceAll(RegExp(r'^[-\s]+|[-\s]+$'), '');
+  return value.isEmpty ? raw.trim() : value;
+}
+
+/// Пометка ли это, а не часть названия: «Official Video», «feat. X»,
+/// «Remastered 2011».
+///
+/// Смотрим на первое осмысленное слово: год перед пометкой («2011
+/// Remastered») её не скрывает, а «(Live)» намеренно не считаем пометкой —
+/// концертная запись и студийная песня — разные треки, и канвас от студийной
+/// версии к концертной не подходит.
+bool _canvasIsQualifier(String inner) {
+  final List<String> words = inner
+      .toLowerCase()
+      .split(RegExp(r'[^a-zа-яё0-9.]+'))
+      .where((String word) => word.isNotEmpty)
+      .toList();
+  final int first = words.indexWhere(
+    (String word) => !RegExp(r'^\d+$').hasMatch(word),
+  );
+  if (first < 0) return false;
+  return _canvasQualifiers.contains(words[first]);
+}
+
+/// Первые слова скобочных пометок, которые к названию не относятся.
+const Set<String> _canvasQualifiers = <String>{
+  'feat',
+  'feat.',
+  'ft',
+  'ft.',
+  'featuring',
+  'with',
+  'official',
+  'music',
+  'video',
+  'mv',
+  'audio',
+  'lyric',
+  'lyrics',
+  'visualizer',
+  'visualiser',
+  'remaster',
+  'remastered',
+  'version',
+  'edit',
+  'mix',
+  'remix',
+  'mono',
+  'stereo',
+  'deluxe',
+  'bonus',
+  'anniversary',
+  'explicit',
+  'ost',
+  'soundtrack',
+};
+
+/// Исполнитель для запроса канваса — только первый, как у ArchiveTune.
+///
+/// Сервис ищет по одному исполнителю; «A, B & C» и «A feat. B» дают промах.
+String canvasArtistName(String raw) {
+  final String value = raw.split(_canvasArtistSeparator).first.trim();
+  return value.isEmpty ? raw.trim() : value;
+}
+
+/// Совпадает ли канвас с треком.
+///
+/// Сервис ищет по строке, а не по идентификатору видео, поэтому может отдать
+/// канвас похожей песни. ArchiveTune сверяет нормализованные имена строго
+/// (`matchesSongIdentity`), и мы делаем так же: лучше не показать канвас, чем
+/// показать чужой клип под правильным названием.
+bool canvasClipMatchesSong(
+  CanvasClip clip, {
+  required String title,
+  required String artist,
+}) {
+  final String wantedSong = _canvasIdentity(canvasSongTitle(title));
+  final String wantedArtist = _canvasIdentity(canvasArtistName(artist));
+  final String foundSong =
+      _canvasIdentity(canvasSongTitle(clip.song ?? ''));
+  final String foundArtist =
+      _canvasIdentity(canvasArtistName(clip.artist ?? ''));
+
+  // Ответ без имён проверить нечем. ArchiveTune такие не получает, но если
+  // сервис однажды их пришлёт, отказ показал бы канвас никогда — принимаем.
+  if (foundSong.isEmpty || foundArtist.isEmpty) return true;
+  return wantedSong == foundSong && wantedArtist == foundArtist;
+}
+
+/// Строка для сравнения имён: нижний регистр, только буквы и цифры.
+String _canvasIdentity(String raw) {
+  // NFKD в Dart нет, поэтому диакритику не раскладываем — сравнение выходит
+  // чуть строже, чем у ArchiveTune. Расхождение означает лишь «канвас не
+  // показан»: обложка остаётся на месте.
+  return raw
+      .toLowerCase()
+      .replaceAll(_canvasCombiningMarks, '')
+      .replaceAll(_canvasIdentitySeparator, ' ')
+      .trim();
+}
+
+final RegExp _canvasBracket = RegExp(r'\s*\(([^()]*)\)');
+
+/// Исполнители в строке: запятая, амперсанд, «x» и «feat.».
+final RegExp _canvasArtistSeparator = RegExp(
+  r'(?:\s*,\s*|\s*&\s*|\s+x\s+|\s+(?:feat\.?|ft\.?|featuring|with)\s+)',
+  caseSensitive: false,
+);
+
+final RegExp _canvasCombiningMarks = RegExp(r'[\u0300-\u036f]+');
+
+final RegExp _canvasIdentitySeparator = RegExp(r'[^\p{L}\p{N}]+', unicode: true);
+

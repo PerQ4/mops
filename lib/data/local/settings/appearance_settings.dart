@@ -220,6 +220,9 @@ class AppearanceSettings {
     this.visualizerStyle = VisualizerStyle.halo,
     // «Живая обложка» выключена: без неё вид плеера остаётся прежним.
     this.liveCoverEnabled = false,
+    // Canvas выключен по умолчанию: он грузит видео из сети, и без настройки
+    // вид плеера должен остаться прежним, пиксель в пиксель.
+    this.canvasArtwork = false,
     this.titleBarCentered = true,
     this.titleBarMatchesBackground = false,
   });
@@ -324,6 +327,14 @@ class AppearanceSettings {
   /// лишняя работа, которая нужна не всем.
   final bool liveCoverEnabled;
 
+  /// Canvas — анимированная обложка играющего трека.
+  ///
+  /// Короткое зацикленное видео вместо статичной картинки (как Canvas в
+  /// ArchiveTune). Показывается в полноэкранном плеере и в правой панели, где
+  /// обложка крупная. По умолчанию **выключено**: это лишний сетевой запрос и
+  /// встроенный браузер (WebView2), без настройки плеер работает как раньше.
+  final bool canvasArtwork;
+
   /// Заголовок окна по центру (иначе — слева, у логотипа). Только Windows.
   final bool titleBarCentered;
 
@@ -365,6 +376,7 @@ class AppearanceSettings {
     bool? visualizerEnabled,
     VisualizerStyle? visualizerStyle,
     bool? liveCoverEnabled,
+    bool? canvasArtwork,
     bool? titleBarCentered,
     bool? titleBarMatchesBackground,
   }) {
@@ -398,6 +410,7 @@ class AppearanceSettings {
       visualizerEnabled: visualizerEnabled ?? this.visualizerEnabled,
       visualizerStyle: visualizerStyle ?? this.visualizerStyle,
       liveCoverEnabled: liveCoverEnabled ?? this.liveCoverEnabled,
+      canvasArtwork: canvasArtwork ?? this.canvasArtwork,
       titleBarCentered: titleBarCentered ?? this.titleBarCentered,
       titleBarMatchesBackground:
           titleBarMatchesBackground ?? this.titleBarMatchesBackground,
@@ -431,6 +444,7 @@ class AppearanceSettings {
     'visualizerEnabled': visualizerEnabled,
     'visualizerStyle': visualizerStyle.name,
     'liveCoverEnabled': liveCoverEnabled,
+    'canvasArtwork': canvasArtwork,
     'titleBarCentered': titleBarCentered,
     'titleBarMatchesBackground': titleBarMatchesBackground,
   };
@@ -507,6 +521,7 @@ class AppearanceSettings {
         VisualizerStyle.halo,
       ),
       liveCoverEnabled: readBool(json['liveCoverEnabled'], false),
+      canvasArtwork: readBool(json['canvasArtwork'], false),
       titleBarCentered: readBool(json['titleBarCentered'], true),
       titleBarMatchesBackground: readBool(
         json['titleBarMatchesBackground'],

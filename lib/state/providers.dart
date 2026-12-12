@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart' hide Track;
+import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/audio/audio_engine.dart';
@@ -12,7 +14,6 @@ import '../core/audio/audio_level_monitor.dart';
 import '../core/audio/audioplayers_engine.dart';
 import '../core/auth/token_store.dart';
 import '../core/innertube/innertube_client.dart';
-import '../core/net/anti_dpi.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/custom_font.dart';
 import '../core/theme/seed_colors.dart';
@@ -191,10 +192,12 @@ class SettingsController extends Notifier<AppSettings> {
     required FontPreference preference,
     String? customPath,
   }) =>
-      update((AppSettings s) => s.copyWith(
-            fontPreference: preference,
-            customFontPath: customPath?.trim() ?? s.customFontPath,
-          ));
+      update(
+        (AppSettings s) => s.copyWith(
+          fontPreference: preference,
+          customFontPath: customPath?.trim() ?? s.customFontPath,
+        ),
+      );
 
   Future<void> setLyricsSource(LyricsSource source) =>
       update((AppSettings s) => s.copyWith(lyricsSource: source));
@@ -203,8 +206,9 @@ class SettingsController extends Notifier<AppSettings> {
   /// в ArchiveTune. Выключенный источник не спрашивается вовсе.
   Future<void> setLyricsProviderEnabled(LyricsSource source, bool enabled) =>
       update((AppSettings s) {
-        final List<LyricsSource> disabled =
-            List<LyricsSource>.of(s.lyricsDisabledProviders);
+        final List<LyricsSource> disabled = List<LyricsSource>.of(
+          s.lyricsDisabledProviders,
+        );
         if (enabled) {
           disabled.remove(source);
         } else if (!disabled.contains(source)) {
@@ -214,12 +218,13 @@ class SettingsController extends Notifier<AppSettings> {
       });
 
   /// Каталоги Paxsenix: Apple Music, Spotify, Musixmatch — по отдельности.
-  Future<void> setPaxsenixOptions(PaxsenixOptions options) =>
-      update((AppSettings s) => s.copyWith(
-            paxsenixAppleMusic: options.appleMusic,
-            paxsenixSpotify: options.spotify,
-            paxsenixMusixmatch: options.musixmatch,
-          ));
+  Future<void> setPaxsenixOptions(PaxsenixOptions options) => update(
+        (AppSettings s) => s.copyWith(
+          paxsenixAppleMusic: options.appleMusic,
+          paxsenixSpotify: options.spotify,
+          paxsenixMusixmatch: options.musixmatch,
+        ),
+      );
 
   Future<void> setSidebarWidth(double width) =>
       update((AppSettings s) => s.copyWith(sidebarWidth: width));
@@ -247,8 +252,36 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> setStreamClient(StreamSource client) =>
       update((AppSettings s) => s.copyWith(streamClient: client));
 
-  Future<void> setShowLyrics(bool value) =>
-      update((AppSettings s) => s.copyWith(showLyricsInPlayer: value));
+  /// Где показывать текст: выключено, вместо очереди или вместо обложки.
+  ///
+  /// Последний включённый вариант помним отдельно: кнопка «Показать текст»
+  /// возвращает именно его, а не всегда очередь.
+  Future<void> setLyricsPlacement(LyricsPlacement placement) => update(
+        (AppSettings s) => s.copyWith(
+          lyricsPlacement: placement,
+          lyricsPlacementLast: placement == LyricsPlacement.off
+              ? s.lyricsPlacementLast
+              : placement,
+        ),
+      );
+
+  /// Кнопка текста в шапке: выключено ↔ последний выбранный вариант.
+  Future<void> toggleLyricsPlacement() => update(
+        (AppSettings s) => s.copyWith(
+          lyricsPlacement: s.lyricsPlacement == LyricsPlacement.off
+              ? s.lyricsPlacementLast
+              : LyricsPlacement.off,
+        ),
+      );
+
+  /// Старый «показать/скрыть текст» островка: включить — последнее место
+  /// показа, выключить — [LyricsPlacement.off]. Отдельный метод нужен потому,
+  /// что в островке у текста одна кнопка «показать», а не выбор места.
+  Future<void> setShowLyrics(bool value) => update((AppSettings s) {
+        if (!value) return s.copyWith(lyricsPlacement: LyricsPlacement.off);
+        if (s.lyricsPlacement != LyricsPlacement.off) return s;
+        return s.copyWith(lyricsPlacement: s.lyricsPlacementLast);
+      });
 
   /// Множитель размера текста песни.
   Future<void> setLyricsTextScale(double scale) =>
@@ -342,6 +375,13 @@ class SettingsController extends Notifier<AppSettings> {
   Future<void> setLiveCoverEnabled(bool value) =>
       update((AppSettings s) => s.copyWith(liveCoverEnabled: value));
 
+  /// «Canvas» — анимированная обложка играющего трека.
+  ///
+  /// Выключение не стирает уже найденные адреса: при повторном включении
+  /// канвас покажется без запроса к сервису.
+  Future<void> setCanvasArtwork(bool value) =>
+      update((AppSettings s) => s.copyWith(canvasArtwork: value));
+
   /// Запись статистики прослушиваний (задача 8.1). Выключение не стирает уже
   /// собранное — стереть можно на экране статистики.
   Future<void> setListeningStatsEnabled(bool value) =>
@@ -356,13 +396,15 @@ class SettingsController extends Notifier<AppSettings> {
     required List<double> bands,
     required String presetId,
   }) =>
-      update((AppSettings s) => s.copyWith(
-            equalizerEnabled: enabled,
-            // Копия, а не ссылка: диалог двигает свой список на месте, и без
-            // копии он менял бы состояние настроек в обход уведомления.
-            equalizerBands: List<double>.of(bands),
-            equalizerPresetId: presetId,
-          ));
+      update(
+        (AppSettings s) => s.copyWith(
+          equalizerEnabled: enabled,
+          // Копия, а не ссылка: диалог двигает свой список на месте, и без
+          // копии он менял бы состояние настроек в обход уведомления.
+          equalizerBands: List<double>.of(bands),
+          equalizerPresetId: presetId,
+        ),
+      );
 
   /// Убирать паузы из потока.
   Future<void> setSkipSilence(bool value) =>
@@ -389,8 +431,9 @@ class SettingsController extends Notifier<AppSettings> {
   ) =>
       update(
         (AppSettings s) => s.copyWith(
-          sponsorBlockCategories:
-              List<SponsorBlockCategory>.unmodifiable(categories),
+          sponsorBlockCategories: List<SponsorBlockCategory>.unmodifiable(
+            categories,
+          ),
         ),
       );
 
@@ -498,10 +541,10 @@ class SettingsController extends Notifier<AppSettings> {
     required String clientId,
     required String clientSecret,
   }) =>
-      update((AppSettings s) => s.copyWith(
-            oauthClientId: clientId,
-            oauthClientSecret: clientSecret,
-          ));
+      update(
+        (AppSettings s) => s.copyWith(
+            oauthClientId: clientId, oauthClientSecret: clientSecret),
+      );
 
   Future<void> setLastVolume(double volume) =>
       update((AppSettings s) => s.copyWith(lastVolume: volume));
@@ -516,53 +559,13 @@ class SettingsController extends Notifier<AppSettings> {
   /// Плотные строки треков и библиотеки (пункт 11.2).
   Future<void> setCompactRows(bool value) =>
       update((AppSettings s) => s.copyWith(compactRows: value));
-
-  // ------------------------------------------------- обход блокировок
-
-  Future<void> setBypass(AntiDpiConfig config) =>
-      update((AppSettings s) => s.copyWith(bypass: config));
-
-  Future<void> setFrontingEnabled(bool enabled) => update(
-        (AppSettings s) =>
-            s.copyWith(bypass: s.bypass.copyWith(
-              fronting: s.bypass.fronting.copyWith(enabled: enabled),
-            )),
-      );
-
-  Future<void> setFrontHost(String host) => update(
-        (AppSettings s) => s.copyWith(
-          bypass: s.bypass.copyWith(
-            fronting: s.bypass.fronting.copyWith(frontHost: host.trim()),
-          ),
-        ),
-      );
-
-  /// Включает или выключает автопоиск локального прокси.
-  Future<void> setAutoDetectProxy(bool value) =>
-      update((AppSettings s) => s.copyWith(autoDetectProxy: value));
-
-  Future<void> setProxy({
-    ProxyKind? kind,
-    String? host,
-    int? port,
-    String? username,
-    String? password,
-  }) =>
-      update(
-        (AppSettings s) => s.copyWith(
-          bypass: s.bypass.copyWith(
-            proxyKind: kind ?? s.bypass.proxyKind,
-            proxyHost: host ?? s.bypass.proxyHost,
-            proxyPort: port ?? s.bypass.proxyPort,
-            proxyUsername: username ?? s.bypass.proxyUsername,
-            proxyPassword: password ?? s.bypass.proxyPassword,
-          ),
-        ),
-      );
 }
 
-final NotifierProvider<SettingsController, AppSettings> settingsControllerProvider =
-    NotifierProvider<SettingsController, AppSettings>(SettingsController.new);
+final NotifierProvider<SettingsController, AppSettings>
+    settingsControllerProvider =
+    NotifierProvider<SettingsController, AppSettings>(
+  SettingsController.new,
+);
 
 /// Передаёт источнику каталога настройки содержимого: что прятать и какой длины
 /// отдавать топы.
@@ -622,13 +625,13 @@ void _publishFont(AppSettings settings) {
 /// Один экземпляр на приложение: у него свой HTTP-клиент, и он же закрывается
 /// при выходе. Запрос делается один раз за сеанс — `updateCheckProvider` не
 /// `autoDispose`, поэтому повторное открытие настроек сеть не дёргает.
-final Provider<UpdateChecker> updateCheckerProvider = Provider<UpdateChecker>(
-  (ref) {
-    final UpdateChecker checker = UpdateChecker();
-    ref.onDispose(checker.dispose);
-    return checker;
-  },
-);
+final Provider<UpdateChecker> updateCheckerProvider = Provider<UpdateChecker>((
+  ref,
+) {
+  final UpdateChecker checker = UpdateChecker();
+  ref.onDispose(checker.dispose);
+  return checker;
+});
 
 /// Последний найденный релиз и то, новее ли он установленной версии.
 ///
@@ -738,33 +741,18 @@ final Provider<DesktopScaleInfo> desktopScaleProvider =
 /// Мелкие значения нужны для компенсации: GTK3 на дробном масштабе отдаёт
 /// завышенный DPR, и интерфейс приходится уменьшать.
 const List<double> kUiScaleSteps = <double>[
-  0.5, 0.625, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0,
+  0.5,
+  0.625,
+  0.75,
+  0.8,
+  0.9,
+  1.0,
+  1.1,
+  1.25,
+  1.5,
+  1.75,
+  2.0,
 ];
-
-/// ---------------------------------------------------------------------------
-/// Обход блокировок
-/// ---------------------------------------------------------------------------
-
-/// Текущая конфигурация обхода. Отдельный провайдер нужен, чтобы слушать
-/// изменения одним `listen` и переприменять сетевые настройки.
-final Provider<AntiDpiConfig> bypassProvider = Provider<AntiDpiConfig>(
-  (ref) => ref.watch(
-    settingsControllerProvider.select((AppSettings s) => s.bypass),
-  ),
-);
-
-/// Активен ли сейчас какой-либо обход.
-///
-/// От этого зависит способ воспроизведения: при обходе поток скачивается
-/// через Dart (где обход и работает), а не отдаётся напрямую GStreamer.
-final Provider<bool> bypassActiveProvider = Provider<bool>(
-  (ref) => ref.watch(bypassProvider).isEnabled,
-);
-
-/// Нужно ли при запуске проверять работоспособность обхода.
-///
-/// В тестах выключается: проверка ходит в сеть, а тестам нужна предсказуемость.
-final Provider<bool> bypassAutoVerifyProvider = Provider<bool>((ref) => true);
 
 /// ---------------------------------------------------------------------------
 /// Сеть и аудио
@@ -778,29 +766,29 @@ final Provider<TokenStore> tokenStoreProvider = Provider<TokenStore>(
 ///
 /// Пересоздаётся только при смене региона/языка: `select` не даёт реагировать
 /// на изменения остальных настроек.
-final Provider<InnerTubeClient> innerTubeProvider = Provider<InnerTubeClient>(
-  (ref) {
-    // Список заблокированных исполнителей читается с диска: поднимаем его до
-    // первого запроса каталога, иначе стартовая главная пришла бы
-    // нефильтрованной. Запросы каталога ждут готовности сами
-    // (`CatalogSource.blockedArtistsReady`).
-    ref.read(blockedArtistsProvider);
+final Provider<InnerTubeClient> innerTubeProvider = Provider<InnerTubeClient>((
+  ref,
+) {
+  // Список заблокированных исполнителей читается с диска: поднимаем его до
+  // первого запроса каталога, иначе стартовая главная пришла бы
+  // нефильтрованной. Запросы каталога ждут готовности сами
+  // (`CatalogSource.blockedArtistsReady`).
+  ref.read(blockedArtistsProvider);
 
-    final String region = ref.watch(
-      settingsControllerProvider.select((AppSettings s) => s.streamingRegion),
-    );
-    final String locale = ref.watch(
-      settingsControllerProvider.select((AppSettings s) => s.streamingLanguage),
-    );
+  final String region = ref.watch(
+    settingsControllerProvider.select((AppSettings s) => s.streamingRegion),
+  );
+  final String locale = ref.watch(
+    settingsControllerProvider.select((AppSettings s) => s.streamingLanguage),
+  );
 
-    final InnerTubeClient client = InnerTubeClient(
-      locale: locale,
-      region: region,
-    );
-    ref.onDispose(client.dispose);
-    return client;
-  },
-);
+  final InnerTubeClient client = InnerTubeClient(
+    locale: locale,
+    region: region,
+  );
+  ref.onDispose(client.dispose);
+  return client;
+});
 
 /// Клиент SponsorBlock.
 ///
@@ -820,8 +808,9 @@ final Provider<SponsorBlockClient> sponsorBlockClientProvider =
 /// профиль клиента вшиваются в резолвер при создании.
 final Provider<StreamResolver> streamResolverProvider =
     Provider<StreamResolver>((ref) {
-  final AuthSession? session =
-      ref.watch(authControllerProvider.select((AuthState s) => s.session));
+  final AuthSession? session = ref.watch(
+    authControllerProvider.select((AuthState s) => s.session),
+  );
 
   // Смена клиента в настройках должна пересоздать резолвер: профиль
   // вшивается в него при создании.
@@ -859,6 +848,377 @@ final Provider<StreamResolver> streamResolverProvider =
   return resolver;
 });
 
+/// Запрос канваса: трек, у которого ищем анимированную обложку.
+///
+/// Название и исполнитель — то, по чему ищет сервис, и ключ его кэша;
+/// `videoId` — идентификатор трека (по нему провайдер отличает запросы и
+/// пишет диагностику). Сравнение по значению нужно провайдеру: одинаковый
+/// трек не должен заводить второй запрос при перерисовке.
+@immutable
+class CanvasRequest {
+  const CanvasRequest({
+    required this.videoId,
+    required this.title,
+    required this.artist,
+  });
+
+  final String videoId;
+  final String title;
+  final String artist;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CanvasRequest &&
+      other.videoId == videoId &&
+      other.title == title &&
+      other.artist == artist;
+
+  @override
+  int get hashCode => Object.hash(videoId, title, artist);
+}
+
+/// Кэш ответов сервиса канвасов и самих клипов — один на приложение.
+///
+/// Две памяти, как у ArchiveTune:
+///  * ответ сервиса — 60 с по паре «название|исполнитель» (у них
+///    `CACHE_TTL_MS = 60_000` и до 128 записей). Промах тоже запоминается: без
+///    этого каждый переход по очереди заново спрашивал бы сервис про треки,
+///    которых в канвасах нет, — а их большинство;
+///  * файл видео — на диске. WebView2 своим кэшем помогает не всегда, а
+///    канвас не должен каждый раз заново тянуться из сети: владелец просил,
+///    чтобы при повторном включении трека он начинался сразу.
+class CanvasClipCache {
+  CanvasClipCache(
+    this._client, {
+    Future<Directory?> Function()? directory,
+  }) : _directoryProvider = directory ?? _defaultDirectory;
+
+  final InnerTubeClient _client;
+
+  /// Куда складывать файлы клипов. Отдельным полем, а не вызовом внутри:
+  /// в тестах `path_provider` недоступен, и подставить «каталога нет» проще,
+  /// чем ждать отказа плагина.
+  final Future<Directory?> Function() _directoryProvider;
+
+  /// Сколько живёт ответ сервиса.
+  static const Duration _responseTtl = Duration(seconds: 60);
+
+  /// Предел числа ответов (у ArchiveTune — 128).
+  static const int _maxResponses = 128;
+
+  /// Предел одного файла: канвас — несколько секунд видео, десятки мегабайт
+  /// здесь означали бы, что сервис отдал не клип.
+  static const int _maxFileBytes = 16 * 1024 * 1024;
+
+  /// Предел всего файлового кэша.
+  static const int _maxCacheBytes = 120 * 1024 * 1024;
+
+  /// Ответы сервиса. Порядок вставки = порядок вытеснения (LRU ниже).
+  final Map<String, _CanvasResponse> _responses = <String, _CanvasResponse>{};
+
+  /// Запросы, которые уже идут: обложка в панели и на полном экране могут
+  /// попросить один и тот же трек одновременно.
+  final Map<String, Future<CanvasClip?>> _inFlight =
+      <String, Future<CanvasClip?>>{};
+
+  /// Скачивания клипов: один и тот же адрес не качается дважды.
+  final Set<String> _downloads = <String>{};
+
+  HttpClient? _http;
+  Directory? _directory;
+
+  /// Канвас трека или `null`, если его нет.
+  Future<CanvasClip?> clip(CanvasRequest request, {String? storefront}) async {
+    final String song = canvasSongTitle(request.title);
+    final String artist = canvasArtistName(request.artist);
+    if (song.isEmpty || artist.isEmpty) return null;
+
+    final String key = _key(song, artist, storefront);
+    final _CanvasResponse? cached = _responses[key];
+    if (cached != null && !cached.isExpired) {
+      // Обращение оживляет запись: вытесняем давно не нужные.
+      _responses
+        ..remove(key)
+        ..[key] = cached;
+      return cached.clip;
+    }
+
+    final Future<CanvasClip?>? running = _inFlight[key];
+    if (running != null) return running;
+
+    final Future<CanvasClip?> job = _resolve(
+      key: key,
+      song: song,
+      artist: artist,
+      rawTitle: request.title,
+      rawArtist: request.artist,
+      storefront: storefront,
+    ).whenComplete(() {
+      // Именно блок, а не «стрелка»: `remove` возвращает ту же самую future,
+      // и `whenComplete` ждал бы её завершения — то есть сам себя (зависание).
+      _inFlight.remove(key);
+    });
+    _inFlight[key] = job;
+    return job;
+  }
+
+  String _key(String song, String artist, String? storefront) =>
+      '${song.toLowerCase()}|${artist.toLowerCase()}|'
+      '${(storefront ?? '').toLowerCase()}';
+
+  /// Перебирает варианты имён, как ArchiveTune.
+  ///
+  /// Первый — чистые название и исполнитель (без «(Official Video)» и
+  /// «feat. …»), второй — как есть: сервис иногда знает трек именно под
+  /// полным названием. Каждый ответ проверяется на принадлежность треку.
+  Future<CanvasClip?> _resolve({
+    required String key,
+    required String song,
+    required String artist,
+    required String rawTitle,
+    required String rawArtist,
+    String? storefront,
+  }) async {
+    final List<(String, String)> candidates = <(String, String)>[
+      (song, artist),
+      (rawTitle.trim(), rawArtist.trim()),
+    ];
+
+    for (final (String title, String performer) in candidates) {
+      if (title.isEmpty || performer.isEmpty) continue;
+      final CanvasClip? clip = await _client.canvasClip(
+        title: title,
+        artist: performer,
+        storefront: storefront,
+      );
+      if (clip == null) continue;
+      if (!canvasClipMatchesSong(clip, title: title, artist: performer)) {
+        debugPrint('[Canvas] сервис отдал канвас другого трека: $title');
+        continue;
+      }
+      final CanvasClip playable = await _preferCachedFile(clip);
+      _remember(key, playable);
+      return playable;
+    }
+
+    _remember(key, null);
+    return null;
+  }
+
+  void _remember(String key, CanvasClip? clip) {
+    _responses
+      ..remove(key)
+      ..[key] = _CanvasResponse(clip: clip, at: DateTime.now());
+    while (_responses.length > _maxResponses) {
+      _responses.remove(_responses.keys.first);
+    }
+  }
+
+  /// Подменяет сетевой адрес скачанным файлом, если он уже есть.
+  ///
+  /// Файла нет — канвас играет из сети прямо сейчас, а файл качается в фоне:
+  /// следующий раз тот же клип начнётся без сети и без буферизации.
+  Future<CanvasClip> _preferCachedFile(CanvasClip clip) async {
+    final String remote = clip.videoUrl;
+    final File? file = await _fileFor(remote);
+    if (file != null && file.existsSync() && file.lengthSync() > 0) {
+      return CanvasClip(
+        videoUrl: Uri.file(file.path).toString(),
+        remoteVideoUrl: remote,
+        song: clip.song,
+        artist: clip.artist,
+      );
+    }
+    unawaited(_prefetch(remote));
+    return clip;
+  }
+
+  // --- файловый кэш ---------------------------------------------------------
+
+  Future<File?> _fileFor(String remote) async {
+    final Directory? dir = await _cacheDirectory();
+    if (dir == null) return null;
+    return File(
+      '${dir.path}${Platform.pathSeparator}${fileName(remote)}.mp4',
+    );
+  }
+
+  /// Имя файла клипа в кэше.
+  ///
+  /// SHA-1 адреса: адрес — единственное, что отличает клипы, а имя файла из
+  /// него получается без запрещённых в путях символов.
+  @visibleForTesting
+  static String fileName(String remoteUrl) =>
+      sha1.convert(utf8.encode(remoteUrl)).toString();
+
+  Future<Directory?> _cacheDirectory() async {
+    final Directory? ready = _directory;
+    if (ready != null) return ready;
+    try {
+      final Directory? dir = await _directoryProvider();
+      return _directory = dir;
+    } on Object {
+      // Каталога нет (тесты, платформа без `path_provider`) — это не ошибка:
+      // канвас сыграет из сети, как без файлового кэша.
+      return null;
+    }
+  }
+
+  /// Качает клип в файловый кэш. Молча: неудача не должна ничего ломать.
+  Future<void> _prefetch(String remote) async {
+    if (remote.isEmpty || _downloads.contains(remote)) return;
+    final File? target = await _fileFor(remote);
+    if (target == null) return;
+    if (target.existsSync() && target.lengthSync() > 0) return;
+    _downloads.add(remote);
+    final File partial = File('${target.path}.part');
+    try {
+      final HttpClient client = _http ??= HttpClient();
+      final HttpClientRequest request = await client
+          .getUrl(Uri.parse(remote))
+          .timeout(const Duration(seconds: 18));
+      request.headers.set(
+        HttpHeaders.acceptHeader,
+        'video/mp4,video/*;q=0.9,*/*;q=0.8',
+      );
+      final HttpClientResponse response = await request
+          .close()
+          .timeout(const Duration(seconds: 18));
+      if (response.statusCode != 200) return;
+      final String mime = response.headers.contentType?.mimeType ?? '';
+      // Страницу ошибки или картинку в кэш не кладём: это не канвас.
+      if (mime.isNotEmpty &&
+          !mime.startsWith('video/') &&
+          mime != 'application/octet-stream') {
+        return;
+      }
+
+      int written = 0;
+      final IOSink sink = partial.openWrite();
+      try {
+        await for (final List<int> chunk
+            in response.timeout(const Duration(seconds: 30))) {
+          written += chunk.length;
+          if (written > _maxFileBytes) {
+            throw const FileSystemException('Канвас больше лимита кэша');
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+      if (written == 0) return;
+      await partial.rename(target.path);
+      unawaited(_trim());
+    } on Object {
+      try {
+        if (partial.existsSync()) partial.deleteSync();
+      } on Object {
+        // Не удалось убрать недокачанный файл — не повод шуметь.
+      }
+    } finally {
+      _downloads.remove(remote);
+    }
+  }
+
+  /// Убирает самые старые клипы, когда кэш перерос предел.
+  Future<void> _trim() async {
+    final Directory? dir = _directory;
+    if (dir == null) return;
+    try {
+      final List<File> files = dir
+          .listSync()
+          .whereType<File>()
+          .where((File f) => f.path.endsWith('.mp4'))
+          .toList();
+      int total = 0;
+      for (final File file in files) {
+        total += file.lengthSync();
+      }
+      if (total <= _maxCacheBytes) return;
+      files.sort(
+        (File a, File b) =>
+            a.lastModifiedSync().compareTo(b.lastModifiedSync()),
+      );
+      for (final File file in files) {
+        if (total <= _maxCacheBytes) break;
+        final int size = file.lengthSync();
+        try {
+          file.deleteSync();
+          total -= size;
+        } on Object {
+          // Занятый файл удалится в следующий раз.
+        }
+      }
+    } on Object {
+      // Каталог могли удалить под нами — кэш просто начнётся заново.
+    }
+  }
+
+  void dispose() {
+    _http?.close(force: true);
+    _http = null;
+  }
+}
+
+/// Каталог файлового кэша канвасов: `<временный каталог>/mops_canvas`.
+///
+/// Таймаут — страховка: запрос канваса ждёт этот каталог, и зависший плагин
+/// не должен оставлять обложку без канваса навсегда.
+Future<Directory?> _defaultDirectory() async {
+  final Directory base = await getTemporaryDirectory().timeout(
+    const Duration(seconds: 3),
+  );
+  final Directory dir = Directory(
+    '${base.path}${Platform.pathSeparator}mops_canvas',
+  );
+  if (!dir.existsSync()) await dir.create(recursive: true);
+  return dir;
+}
+
+class _CanvasResponse {
+  const _CanvasResponse({required this.clip, required this.at});
+
+  /// `null` — канваса у трека нет (тоже результат, и его тоже запоминаем).
+  final CanvasClip? clip;
+  final DateTime at;
+
+  bool get isExpired =>
+      DateTime.now().difference(at) > CanvasClipCache._responseTtl;
+}
+
+/// Кэш канвасов. Пересоздаётся вместе с InnerTube-клиентом (смена региона или
+/// языка), потому что и адрес сервиса, и storefront зависят от них.
+final Provider<CanvasClipCache> canvasClipCacheProvider =
+    Provider<CanvasClipCache>((Ref ref) {
+  final CanvasClipCache cache = CanvasClipCache(ref.watch(innerTubeProvider));
+  ref.onDispose(cache.dispose);
+  return cache;
+});
+
+/// Канвас текущего трека.
+///
+/// Настройка проверяется здесь, а не в виджете: выключенный Canvas не должен
+/// ходить в сеть вовсе. `autoDispose` — чтобы после ухода с экрана трека
+/// запрос не висел в памяти (сам адрес остаётся в [CanvasClipCache]).
+final canvasClipProvider = FutureProvider.autoDispose
+    .family<CanvasClip?, CanvasRequest>((Ref ref, CanvasRequest request) {
+      final bool enabled = ref.watch(
+        settingsControllerProvider.select((AppSettings s) => s.canvasArtwork),
+      );
+      if (!enabled) return null;
+      final String region = ref.watch(
+        settingsControllerProvider.select(
+          (AppSettings s) => s.streamingRegion,
+        ),
+      );
+      return ref.watch(canvasClipCacheProvider).clip(
+        request,
+        storefront: region,
+      );
+    });
+
 /// Локальный посредник: через него плеер играет поток, а данные у YouTube
 /// качает приложение запросами с диапазоном.
 final Provider<StreamProxy> streamProxyProvider = Provider<StreamProxy>((ref) {
@@ -867,8 +1227,7 @@ final Provider<StreamProxy> streamProxyProvider = Provider<StreamProxy>((ref) {
   return proxy;
 });
 
-/// Загрузка потока на диск — нужна при обходе блокировок, когда звук качает
-/// приложение, а не GStreamer.
+/// Загрузка потока на диск — для локального кэша прослушанных треков.
 final Provider<StreamDownloader> streamDownloaderProvider =
     Provider<StreamDownloader>((ref) {
   final StreamDownloader downloader = StreamDownloader();
@@ -889,35 +1248,34 @@ final Provider<Player> mediaKitPlayerProvider = Provider<Player>((ref) {
 });
 
 /// Аудиодвижок. Один на всё приложение.
-final Provider<AudioEngine> audioEngineProvider = Provider<AudioEngine>(
-  (ref) {
-    final MediaKitEngine engine =
-        AudioplayersEngine(player: ref.watch(mediaKitPlayerProvider));
-    ref.onDispose(engine.dispose);
+final Provider<AudioEngine> audioEngineProvider = Provider<AudioEngine>((ref) {
+  final MediaKitEngine engine = AudioplayersEngine(
+    player: ref.watch(mediaKitPlayerProvider),
+  );
+  ref.onDispose(engine.dispose);
 
-    // Аудиоэффекты из настроек применяются к живому движку здесь: движок не
-    // должен знать про AppSettings, а эквалайзер, пропуск тишины и нормализация
-    // — свойства одной звуковой цепочки, поэтому тянуть их нужно из одного
-    // места, а не из экранов.
-    void applyEffects(AppSettings settings) {
-      unawaited(
-        engine.setEqualizer(
-          settings.equalizerEnabled ? settings.equalizerBands : const <double>[],
-        ),
-      );
-      unawaited(engine.setSkipSilence(settings.skipSilence));
-      unawaited(engine.setAudioNormalization(settings.audioNormalization));
-    }
-
-    // `fireImmediately` применяет сохранённые настройки при первом запуске.
-    ref.listen<AppSettings>(
-      settingsControllerProvider,
-      (AppSettings? _, AppSettings next) => applyEffects(next),
-      fireImmediately: true,
+  // Аудиоэффекты из настроек применяются к живому движку здесь: движок не
+  // должен знать про AppSettings, а эквалайзер, пропуск тишины и нормализация
+  // — свойства одной звуковой цепочки, поэтому тянуть их нужно из одного
+  // места, а не из экранов.
+  void applyEffects(AppSettings settings) {
+    unawaited(
+      engine.setEqualizer(
+        settings.equalizerEnabled ? settings.equalizerBands : const <double>[],
+      ),
     );
-    return engine;
-  },
-);
+    unawaited(engine.setSkipSilence(settings.skipSilence));
+    unawaited(engine.setAudioNormalization(settings.audioNormalization));
+  }
+
+  // `fireImmediately` применяет сохранённые настройки при первом запуске.
+  ref.listen<AppSettings>(
+    settingsControllerProvider,
+    (AppSettings? _, AppSettings next) => applyEffects(next),
+    fireImmediately: true,
+  );
+  return engine;
+});
 
 /// Уровень звука для визуализатора (задача 10.3).
 ///
@@ -927,8 +1285,9 @@ final Provider<AudioEngine> audioEngineProvider = Provider<AudioEngine>(
 /// подменён заглушкой и настоящего libmpv нет.
 final Provider<AudioLevelMonitor> audioLevelMonitorProvider =
     Provider<AudioLevelMonitor>((ref) {
-  final AudioLevelMonitor monitor =
-      AudioLevelMonitor(ref.watch(mediaKitPlayerProvider));
+  final AudioLevelMonitor monitor = AudioLevelMonitor(
+    ref.watch(mediaKitPlayerProvider),
+  );
   ref.onDispose(monitor.dispose);
   return monitor;
 });
@@ -987,7 +1346,9 @@ class ListeningStats extends Notifier<List<ListenEvent>> {
 
 final NotifierProvider<ListeningStats, List<ListenEvent>>
     listeningStatsProvider =
-    NotifierProvider<ListeningStats, List<ListenEvent>>(ListeningStats.new);
+    NotifierProvider<ListeningStats, List<ListenEvent>>(
+  ListeningStats.new,
+);
 
 /// ---------------------------------------------------------------------------
 /// Загрузки для офлайн-прослушивания (задача 2.1)
@@ -1053,10 +1414,8 @@ class DownloadsState {
 
   DownloadTask? taskFor(String id) => active[id];
 
-  int get totalBytes => items.fold<int>(
-        0,
-        (int sum, DownloadedTrack item) => sum + item.bytes,
-      );
+  int get totalBytes =>
+      items.fold<int>(0, (int sum, DownloadedTrack item) => sum + item.bytes);
 
   /// Сколько загрузок идёт прямо сейчас (без учёта ошибок).
   int get workingCount =>
@@ -1192,10 +1551,7 @@ class DownloadsController extends Notifier<DownloadsState> {
     }
   }
 
-  Future<String?> _downloadTrack(
-    Track track,
-    DownloadCancelToken token,
-  ) async {
+  Future<String?> _downloadTrack(Track track, DownloadCancelToken token) async {
     final DownloadsStore store = ref.read(downloadsStoreProvider);
     File? part;
     int? expected;
@@ -1235,14 +1591,16 @@ class DownloadsController extends Notifier<DownloadsState> {
       final int already = part.existsSync() ? await part.length() : 0;
       received = already;
       if (already > 0) {
-        _setTask(DownloadTask(
-          track: track,
-          progress: expected == null || expected <= 0
-              ? 0
-              : (already / expected).clamp(0.0, 1.0),
-          received: already,
-          total: expected,
-        ));
+        _setTask(
+          DownloadTask(
+            track: track,
+            progress: expected == null || expected <= 0
+                ? 0
+                : (already / expected).clamp(0.0, 1.0),
+            received: already,
+            total: expected,
+          ),
+        );
       }
 
       // Раньше файл с `already >= expected` считался готовым без сервера — так
@@ -1252,22 +1610,22 @@ class DownloadsController extends Notifier<DownloadsState> {
       int? serverTotal;
       final DownloadResult result =
           await ref.read(rangeDownloaderProvider).download(
-                stream.url,
-                part,
-                resume: true,
-                expectedBytes: expected,
-                cancel: token,
-                onBytes: (int got, int? total) {
-                  received = got;
-                  if (total != null && total != serverTotal) {
-                    serverTotal = total;
-                    // Запоминаем размер, чтобы после перезапуска не начинать
-                    // с нуля и не считать оборванный файл целым.
-                    unawaited(store.markPartial(track.id, total));
-                  }
-                  _progress(track, got, total);
-                },
-              );
+        stream.url,
+        part,
+        resume: true,
+        expectedBytes: expected,
+        cancel: token,
+        onBytes: (int got, int? total) {
+          received = got;
+          if (total != null && total != serverTotal) {
+            serverTotal = total;
+            // Запоминаем размер, чтобы после перезапуска не начинать
+            // с нуля и не считать оборванный файл целым.
+            unawaited(store.markPartial(track.id, total));
+          }
+          _progress(track, got, total);
+        },
+      );
       token.throwIfCancelled();
 
       // «Поток получен» — это не только код ответа: сверяем размер, который
@@ -1316,9 +1674,7 @@ class DownloadsController extends Notifier<DownloadsState> {
   ///
   /// Ошибка одного не останавливает остальные: пользователь должен получить
   /// всё, что отдаётся, а не первое же «не получилось».
-  Future<({int done, int failed})> downloadMany(
-    Iterable<Track> tracks,
-  ) async {
+  Future<({int done, int failed})> downloadMany(Iterable<Track> tracks) async {
     int done = 0;
     int failed = 0;
     final Set<String> seen = <String>{};
@@ -1432,14 +1788,16 @@ class DownloadsController extends Notifier<DownloadsState> {
   }
 
   void _progress(Track track, int received, int? total) {
-    _setTask(DownloadTask(
-      track: track,
-      progress: total == null || total <= 0
-          ? 0
-          : (received / total).clamp(0.0, 1.0),
-      received: received,
-      total: total,
-    ));
+    _setTask(
+      DownloadTask(
+        track: track,
+        progress: total == null || total <= 0
+            ? 0
+            : (received / total).clamp(0.0, 1.0),
+        received: received,
+        total: total,
+      ),
+    );
   }
 
   void _fail(Track track, String message) {

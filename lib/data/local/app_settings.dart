@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import '../../core/net/anti_dpi.dart';
 import '../../core/theme/seed_colors.dart';
 import '../sources/sponsorblock.dart';
 import 'settings/appearance_settings.dart';
@@ -51,7 +50,7 @@ class AppSettings {
   /// Качество потока, очередь, эквалайзер и обработка звука.
   final PlaybackSettings playback;
 
-  /// Экономия трафика и обход блокировок.
+  /// Экономия трафика.
   final NetworkSettings network;
 
   /// Discord, SponsorBlock, вход в аккаунт и ключ Paxsenix.
@@ -92,6 +91,7 @@ class AppSettings {
   bool get visualizerEnabled => appearance.visualizerEnabled;
   VisualizerStyle get visualizerStyle => appearance.visualizerStyle;
   bool get liveCoverEnabled => appearance.liveCoverEnabled;
+  bool get canvasArtwork => appearance.canvasArtwork;
   bool get titleBarCentered => appearance.titleBarCentered;
   bool get titleBarMatchesBackground => appearance.titleBarMatchesBackground;
 
@@ -117,7 +117,8 @@ class AppSettings {
   // ---------------------------------------------------------------------------
 
   LyricsSource get lyricsSource => lyrics.lyricsSource;
-  bool get showLyricsInPlayer => lyrics.showLyricsInPlayer;
+  LyricsPlacement get lyricsPlacement => lyrics.lyricsPlacement;
+  LyricsPlacement get lyricsPlacementLast => lyrics.lyricsPlacementLast;
   double get lyricsTextScale => lyrics.lyricsTextScale;
   double get lyricsLineSpacing => lyrics.lyricsLineSpacing;
   bool get lyricsLineBlur => lyrics.lyricsLineBlur;
@@ -177,8 +178,6 @@ class AppSettings {
   // ---------------------------------------------------------------------------
 
   bool get lowDataMode => network.lowDataMode;
-  AntiDpiConfig get bypass => network.bypass;
-  bool get autoDetectProxy => network.autoDetectProxy;
 
   // ---------------------------------------------------------------------------
   // Интеграции
@@ -221,10 +220,11 @@ class AppSettings {
     RightPanelMode? playerPanelMode,
     double? sidebarWidth,
     LyricsSource? lyricsSource,
+    LyricsPlacement? lyricsPlacement,
+    LyricsPlacement? lyricsPlacementLast,
     AudioQuality? audioQuality,
     bool? lowDataMode,
     StreamSource? streamClient,
-    bool? showLyricsInPlayer,
     double? lyricsTextScale,
     double? lyricsLineSpacing,
     bool? lyricsLineBlur,
@@ -266,8 +266,6 @@ class AppSettings {
     double? lastSpeed,
     double? uiScale,
     bool? compactRows,
-    AntiDpiConfig? bypass,
-    bool? autoDetectProxy,
     bool? sidebarCollapsed,
     bool? sidebarNavigation,
     bool? playerPanelEnabled,
@@ -282,6 +280,7 @@ class AppSettings {
     bool? visualizerEnabled,
     VisualizerStyle? visualizerStyle,
     bool? liveCoverEnabled,
+    bool? canvasArtwork,
     bool? listeningStatsEnabled,
     bool? equalizerEnabled,
     List<double>? equalizerBands,
@@ -325,6 +324,7 @@ class AppSettings {
         visualizerEnabled: visualizerEnabled,
         visualizerStyle: visualizerStyle,
         liveCoverEnabled: liveCoverEnabled,
+        canvasArtwork: canvasArtwork,
         titleBarCentered: titleBarCentered,
         titleBarMatchesBackground: titleBarMatchesBackground,
       ),
@@ -340,7 +340,8 @@ class AppSettings {
       ),
       lyrics: lyrics.copyWith(
         lyricsSource: lyricsSource,
-        showLyricsInPlayer: showLyricsInPlayer,
+        lyricsPlacement: lyricsPlacement,
+        lyricsPlacementLast: lyricsPlacementLast,
         lyricsTextScale: lyricsTextScale,
         lyricsLineSpacing: lyricsLineSpacing,
         lyricsLineBlur: lyricsLineBlur,
@@ -377,11 +378,7 @@ class AppSettings {
         audioNormalization: audioNormalization,
         pauseOnDeviceMute: pauseOnDeviceMute,
       ),
-      network: network.copyWith(
-        lowDataMode: lowDataMode,
-        bypass: bypass,
-        autoDetectProxy: autoDetectProxy,
-      ),
+      network: network.copyWith(lowDataMode: lowDataMode),
       integrations: integrations.copyWith(
         oauthClientId: oauthClientId,
         oauthClientSecret: oauthClientSecret,
@@ -424,7 +421,8 @@ class AppSettings {
     'audioQuality',
     'lowDataMode',
     'streamClient',
-    'showLyricsInPlayer',
+    'lyricsPlacement',
+    'lyricsPlacementLast',
     'lyricsTextScale',
     'lyricsLineSpacing',
     'lyricsLineBlur',
@@ -466,8 +464,6 @@ class AppSettings {
     'lastSpeed',
     'uiScale',
     'compactRows',
-    'bypass',
-    'autoDetectProxy',
     'sidebarCollapsed',
     'sidebarNavigation',
     'playerPanelEnabled',
@@ -497,6 +493,7 @@ class AppSettings {
     'sponsorBlockCategories',
     // Новое поле — в конец: прежние ключи и их порядок остаются как были.
     'playerInfoAlignment',
+    'canvasArtwork',
   ];
 
   /// Плоский JSON: домены пишут свои ключи, здесь они только упорядочиваются.
