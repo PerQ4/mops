@@ -457,12 +457,23 @@ class LyricsLook {
 
 /// Текст песни: синхронизированный (с автопрокруткой) или обычный.
 class LyricsView extends ConsumerStatefulWidget {
-  const LyricsView({super.key, required this.videoId, this.compact = false});
+  const LyricsView({
+    super.key,
+    required this.videoId,
+    this.compact = false,
+    this.edgePadding = _lyricsPadding,
+  });
 
   final String videoId;
 
   /// Компактный режим — для показа поверх обложки.
   final bool compact;
+
+  /// Боковой отступ текста.
+  ///
+  /// В правой панели его нет: там текст живёт вместо очереди, места и так
+  /// мало, и отступ сдвигал строки вправо относительно названия и обложки.
+  final double edgePadding;
 
   @override
   ConsumerState<LyricsView> createState() => _LyricsViewState();
@@ -638,6 +649,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
     return Column(
       children: <Widget>[
         _LyricsToolbar(
+          edgePadding: widget.edgePadding,
           request: request,
           // Показываем настоящий источник строк: в «Авто» это лучший вариант,
           // а не слово «Авто»; выбранный вручную источник тоже виден.
@@ -652,6 +664,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
         ),
         if (_searchOpen)
           _LyricsSearchBar(
+            edgePadding: widget.edgePadding,
             controller: _searchController,
             focusNode: _searchFocus,
             matchCount: matches.length,
@@ -704,6 +717,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
                   search: search,
                   offsetMs: offsetMs,
                   romanized: romanized,
+                  edgePadding: widget.edgePadding,
                 );
               }
               // Обычный текст: подсветки и автопрокрутки нет — их честно
@@ -713,6 +727,7 @@ class _LyricsViewState extends ConsumerState<LyricsView> {
                 source: lyricsValue.source,
                 search: search,
                 romanized: romanized,
+                edgePadding: widget.edgePadding,
                 onFindSource: () => showLyricsSearchDialog(
                   context,
                   request,
@@ -827,7 +842,11 @@ class _LyricsToolbar extends ConsumerWidget {
     this.actualSource,
     this.showOffset = false,
     this.compact = false,
+    this.edgePadding = _lyricsPadding,
   });
+
+  /// Боковой отступ шапки (см. [LyricsView.edgePadding]).
+  final double edgePadding;
 
   final LyricsRequest request;
   final bool searchOpen;
@@ -857,7 +876,7 @@ class _LyricsToolbar extends ConsumerWidget {
     return Padding(
       // Отступ шапки текста — как у экрана текста в ArchiveTune
       // (`LyricsScreen`, горизонталь 24, вертикаль 8).
-      padding: const EdgeInsets.fromLTRB(24, 8, 4, 0),
+      padding: EdgeInsets.fromLTRB(edgePadding, 8, 4, 0),
       child: Row(
         children: <Widget>[
           Icon(Icons.lyrics_outlined, size: 16, color: scheme.onSurfaceVariant),
@@ -981,7 +1000,11 @@ class _LyricsSearchBar extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.onClose,
+    this.edgePadding = _lyricsPadding,
   });
+
+  /// Боковой отступ строки поиска (см. [LyricsView.edgePadding]).
+  final double edgePadding;
 
   final TextEditingController controller;
   final FocusNode focusNode;
@@ -1002,7 +1025,7 @@ class _LyricsSearchBar extends StatelessWidget {
         : (hasMatches ? '${current + 1}/$matchCount' : 'Нет совпадений');
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(24, 4, 8, 0),
+      padding: EdgeInsets.fromLTRB(edgePadding, 4, 8, 0),
       child: Row(
         children: <Widget>[
           Expanded(
@@ -1114,12 +1137,16 @@ class _PlainLyrics extends ConsumerStatefulWidget {
     required this.search,
     required this.onFindSource,
     this.romanized = const <int, String>{},
+    this.edgePadding = _lyricsPadding,
   });
 
   final String text;
   final String? source;
   final _LyricsSearch search;
   final VoidCallback onFindSource;
+
+  /// Боковой отступ текста (см. [LyricsView.edgePadding]).
+  final double edgePadding;
 
   /// Романизация по номерам строк (латиница под оригиналом).
   final Map<int, String> romanized;
@@ -1188,7 +1215,12 @@ class _PlainLyricsState extends ConsumerState<_PlainLyrics> {
     return ScrollConfiguration(
       behavior: const _LyricsScrollBehavior(),
       child: SingleChildScrollView(
-        padding: const EdgeInsets.fromLTRB(24, 16, 24, 48),
+        padding: EdgeInsets.fromLTRB(
+          widget.edgePadding,
+          16,
+          widget.edgePadding,
+          48,
+        ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
@@ -1335,10 +1367,14 @@ class _SyncedLyrics extends ConsumerStatefulWidget {
     required this.search,
     this.offsetMs = 0,
     this.romanized = const <int, String>{},
+    this.edgePadding = _lyricsPadding,
   });
 
   final List<TimedLyric> lines;
   final _LyricsSearch search;
+
+  /// Боковой отступ текста (см. [LyricsView.edgePadding]).
+  final double edgePadding;
 
   /// Сдвиг синхронизации в миллисекундах — на трек, хранится на диске.
   /// Положительное значение задерживает подсветку.
@@ -1838,7 +1874,8 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
         // Колонка не шире настройки и не шире того места, где активная строка
         // влезет даже выросши. Строка растёт масштабом от левого края, и без
         // этого запаса её конец уходил бы за край области и обрезался.
-        final double room = math.max(0, outer.maxWidth - 2 * _lyricsPadding);
+        final double room =
+            math.max(0, outer.maxWidth - 2 * widget.edgePadding);
         final double growth = math.max(1, look.activeScale);
         final double configured =
             lyrics.lyricsColumnWidth.maxWidth ?? double.infinity;
@@ -1855,10 +1892,10 @@ class _SyncedLyricsState extends ConsumerState<_SyncedLyrics>
               child: SingleChildScrollView(
                 key: _viewportKey,
                 controller: _controller,
-                padding: const EdgeInsets.fromLTRB(
-                  _lyricsPadding,
+                padding: EdgeInsets.fromLTRB(
+                  widget.edgePadding,
                   72,
-                  _lyricsPadding,
+                  widget.edgePadding,
                   160,
                 ),
                 child: Center(

@@ -270,6 +270,10 @@ class _PlayerRightPanelState extends ConsumerState<PlayerRightPanel> {
                     ? LyricsView(
                         key: ValueKey<String>('panel-lyrics-${track.id}'),
                         videoId: track.id,
+                        // Текст живёт вместо очереди: в панели и без того тесно,
+                        // и отступ сдвигал строки вправо относительно названия
+                        // и обложки выше.
+                        edgePadding: 0,
                       )
                     : mode == RightPanelMode.player
                         ? _NextTracks(tracks: upcoming)
