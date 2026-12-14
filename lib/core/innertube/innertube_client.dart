@@ -115,7 +115,21 @@ class InnerTubeClient {
     this.region = 'RU',
   }) : _http = httpClient ?? http.Client();
 
-  static const String _origin = 'https://music.youtube.com';
+  /// Основной адрес InnerTube — тот же, что у веб-клиента YouTube Music.
+  static const String _primaryOrigin = 'https://music.youtube.com';
+
+  /// Запасной адрес того же API.
+  ///
+  /// У YouTube один и тот же InnerTube отвечает на трёх хостах. Если провайдер
+  /// ломает разрешение имени `music.youtube.com` (у владельца так и случилось:
+  /// UDP-DNS отдаёт NXDOMAIN, а DoH разрешает), приложение перестаёт работать
+  /// целиком, хотя `youtubei.googleapis.com` открывается. Поэтому при сетевой
+  /// ошибке до основного хоста переключаемся на запасной до конца сеанса.
+  static const String _fallbackOrigin = 'https://youtubei.googleapis.com';
+
+  /// Адрес, который отвечает в этом сеансе.
+  String _origin = _primaryOrigin;
+
   static const String _userAgent =
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:88.0) Gecko/20100101 Firefox/88.0';
 
@@ -174,20 +188,49 @@ class InnerTubeClient {
 
   InnerTubeConfig? get config => _config;
 
+  /// Сетевая ошибка, после которой имеет смысл пробовать запасной хост.
+  ///
+  /// Ровно та, что бывает, когда имя не разрешается или соединение не
+  /// устанавливается: `package:http` заворачивает `SocketException` в свой
+  /// `ClientException`. HTTP-ответ сервера сюда не попадает — это уже ответ.
+  static bool _isNetworkFailure(Object error) =>
+      error is http.ClientException || error is TimeoutException;
+
   /// Загружает конфигурацию, если она ещё не загружена.
   Future<InnerTubeConfig> bootstrap({bool force = false}) async {
     if (_config != null && !force) return _config!;
 
-    final http.Response res = await _http.get(
-      Uri.parse('$_origin/'),
-      headers: <String, String>{
-        'User-Agent': _userAgent,
-        'Accept':
-            'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-        'Accept-Language': '$locale,en;q=0.9',
-        'Cookie': _cookieHeader,
-      },
-    ).timeout(const Duration(seconds: 20));
+    http.Response res;
+    try {
+      res = await _http.get(
+        Uri.parse('$_origin/'),
+        headers: <String, String>{
+          'User-Agent': _userAgent,
+          'Accept':
+              'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          'Accept-Language': '$locale,en;q=0.9',
+          'Cookie': _cookieHeader,
+        },
+      ).timeout(const Duration(seconds: 20));
+    } on Object catch (error) {
+      if (_origin != _primaryOrigin || !_isNetworkFailure(error)) rethrow;
+      // Основной хост недоступен — чаще всего имя не разрешается (у провайдера
+      // UDP-DNS отдаёт NXDOMAIN, хотя DoH разрешает). У того же InnerTube есть
+      // запасной адрес; на нём страницы с ключом нет, поэтому берём публичный
+      // ключ веб-клиента. Работаем так до конца сеанса.
+      _origin = _fallbackOrigin;
+      _config = InnerTubeConfig(
+        apiKey: kPublicInnerTubeKey,
+        apiVersion: 'v1',
+        clientName: 'WEB_REMIX',
+        clientVersion: '1.20240101.01.00',
+        visitorData: '',
+        gl: region,
+        hl: locale,
+        sts: '',
+      );
+      return _config!;
+    }
     _captureCookies(res);
 
     if (res.statusCode != 200) {
@@ -289,9 +332,21 @@ class InnerTubeClient {
       ...body,
     };
 
-    final http.Response res = await _http
-        .post(uri, headers: headers, body: jsonEncode(payload))
-        .timeout(const Duration(seconds: 30));
+    http.Response res;
+    try {
+      res = await _http
+          .post(uri, headers: headers, body: jsonEncode(payload))
+          .timeout(const Duration(seconds: 30));
+    } on Object catch (error) {
+      if (_origin != _primaryOrigin || !_isNetworkFailure(error)) rethrow;
+      // Тот же InnerTube, только на запасном хосте (см. `_fallbackOrigin`).
+      _origin = _fallbackOrigin;
+      final Uri retryUri =
+          uri.replace(host: Uri.parse(_fallbackOrigin).host);
+      res = await _http
+          .post(retryUri, headers: headers, body: jsonEncode(payload))
+          .timeout(const Duration(seconds: 30));
+    }
 
     _captureCookies(res);
 
