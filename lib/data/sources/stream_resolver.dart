@@ -9,6 +9,7 @@ import '../../core/audio/audio_engine.dart';
 import '../../core/innertube/innertube_client.dart';
 import '../local/app_settings.dart';
 import 'web_session_resolver.dart';
+import 'stream_log.dart';
 import 'youtube_clients.dart';
 
 /// HTTP-клиент YouTube с добавленной авторизацией.
@@ -522,6 +523,11 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
     final InnerTubeConfig? config = innerTube.config;
     final String visitorData = config?.visitorData ?? '';
     final String signatureTimestamp = config?.sts ?? '';
+    StreamLog.log(
+      '[Поток] $videoId: старт, выбор ${clientChoice.name}, '
+      'хост ${innerTube.origin}, visitorData ${visitorData.isEmpty ? 'нет' : 'есть'}, '
+      'STS ${signatureTimestamp.isEmpty ? 'нет' : signatureTimestamp}',
+    );
     final List<YoutubeClientProfile> profiles = _clientOrder(
       YoutubeClients.forChoice(
         clientChoice,
@@ -572,6 +578,11 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
         final _Verified pick = await _verifiedPick(
           _linksFrom(attempt.candidates, quality, preferContainer),
           source: profile.label,
+        );
+        StreamLog.log(
+          '[Поток] ${profile.label}: отдал ссылку '
+          '${pick.stream.bitrateKbps} kbps ${pick.stream.container}'
+          '${pick.checked ? '' : ' (без проверки)'}',
         );
         if (pick.checked) {
           _cache[key] = _CachedStream(pick.stream, DateTime.now());
@@ -654,7 +665,9 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
       }
     }
 
-    debugPrint('Не удалось получить поток для $videoId: ${failures.join("; ")}');
+    StreamLog.log(
+      '[Поток] $videoId: не удалось — ${failures.join('; ')}',
+    );
 
     final String detail = gateFailure == null
         ? (formatMissing
@@ -713,11 +726,11 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
         quality: quality,
         preferContainer: preferContainer,
       );
-      debugPrint('[Поток] веб-сессия дала ссылку для $videoId');
+      StreamLog.log('[Поток] веб-сессия дала ссылку для $videoId');
       return stream;
     } on Object catch (error) {
       failures.add('веб-сессия: $error');
-      debugPrint('[Поток] веб-сессия не помогла для $videoId: $error');
+      StreamLog.log('[Поток] веб-сессия не помогла для $videoId: $error');
       return null;
     }
   }
@@ -775,7 +788,7 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
       headers: stream.httpHeaders,
     );
     if (probe.state == StreamLinkState.refused) {
-      debugPrint('[Поток] кэш: ссылка отказала (${probe.statusCode ?? '?'}) — '
+      StreamLog.log('[Поток] кэш: ссылка отказала (${probe.statusCode ?? '?'}) — '
           'запрашиваю заново');
       _cache.remove(key);
       return null;
@@ -833,12 +846,12 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
           return _Verified(link, checked: true);
         case StreamLinkState.unchecked:
           // Сеть не дала проверить — не наше дело судить о доступности.
-          debugPrint('[Поток] $source: проверка ссылки не удалась '
+          StreamLog.log('[Поток] $source: проверка ссылки не удалась '
               '(${probe.detail}) — отдаю без проверки');
           return _Verified(link, checked: false);
         case StreamLinkState.refused:
           refusedCode = probe.statusCode;
-          debugPrint('[Поток] $source: отказ ${probe.statusCode ?? '?'} для '
+          StreamLog.log('[Поток] $source: отказ ${probe.statusCode ?? '?'} для '
               '${link.container ?? '?'} ${link.bitrateKbps ?? '?'} kbps');
       }
     }
@@ -852,7 +865,7 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
     try {
       return await lookup(videoId);
     } on Object catch (error) {
-      debugPrint('[Поток] не удалось проверить загрузку $videoId: $error');
+      StreamLog.log('[Поток] не удалось проверить загрузку $videoId: $error');
       return null;
     }
   }
@@ -940,7 +953,7 @@ class YoutubeStreamResolver implements StreamResolver, StreamCacheInvalidator {
         ? (rawStatus['reason'] as Object?)?.toString()
         : null;
     if (status.isNotEmpty && status != 'OK') {
-      debugPrint('[Поток] ${profile.label}: $status ${reason ?? ''}');
+      StreamLog.log('[Поток] ${profile.label}: $status ${reason ?? ''}');
       return _PlayerAttempt(status: status, reason: reason);
     }
 

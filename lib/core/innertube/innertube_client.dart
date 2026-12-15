@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:http/http.dart' as http;
 
 import '../auth/sapisid_hash.dart';
@@ -188,6 +189,9 @@ class InnerTubeClient {
 
   InnerTubeConfig? get config => _config;
 
+  /// Адрес, который сейчас отвечает: основной или запасной.
+  String get origin => _origin;
+
   /// Сетевая ошибка, после которой имеет смысл пробовать запасной хост.
   ///
   /// Ровно та, что бывает, когда имя не разрешается или соединение не
@@ -219,6 +223,10 @@ class InnerTubeClient {
       // запасной адрес; на нём страницы с ключом нет, поэтому берём публичный
       // ключ веб-клиента. Работаем так до конца сеанса.
       _origin = _fallbackOrigin;
+      debugPrint(
+        '[Сеть] $_primaryOrigin недоступен ($error) — перехожу на '
+        '$_fallbackOrigin',
+      );
       _config = InnerTubeConfig(
         apiKey: kPublicInnerTubeKey,
         apiVersion: 'v1',
@@ -341,6 +349,9 @@ class InnerTubeClient {
       if (_origin != _primaryOrigin || !_isNetworkFailure(error)) rethrow;
       // Тот же InnerTube, только на запасном хосте (см. `_fallbackOrigin`).
       _origin = _fallbackOrigin;
+      debugPrint(
+        '[Сеть] $_primaryOrigin недоступен ($error) — повторяю на $_fallbackOrigin',
+      );
       final Uri retryUri =
           uri.replace(host: Uri.parse(_fallbackOrigin).host);
       res = await _http
